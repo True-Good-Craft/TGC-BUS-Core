@@ -1,6 +1,6 @@
 # TGC BUS Core — Unified Source of Truth
 
-**Version:** v1.4.2 **Updated:** 2026-08-26 **Status:** Stable **Authority:** `core/version.py` is the version authority. If this document, code, tests, or operator documentation disagree, stop and report the drift; do not silently choose an authority or rewrite intent. Conformance requires an owner-approved synchronized change bundle.
+**Version:** v1.4.3 **Updated:** 2026-12-25 **Status:** Stable **Authority:** `core/version.py` is the version authority. If this document, code, tests, or operator documentation disagree, stop and report the drift; do not silently choose an authority or rewrite intent. Conformance requires an owner-approved synchronized change bundle.
 
 ---
 
@@ -29,7 +29,7 @@
 * BUS Core Self-Managed is free, open-source, local or self-hosted, customer-operated, portable, and requires no subscription.
 * TGC Managed BUS is an optional paid, manually provisioned service for isolated hosting, browser access, authentication, updates, backups, monitoring, recovery, and bounded support. Its canonical public intake is `https://buscore.ca/managed-bus-inquiry`.
 * Managed BUS is not represented as a generally available production service until a working intake and credible single-customer deployment baseline exist.
-* Absolute "no telemetry" claims are retired. BUS Core v1.4.2 includes the Lighthouse schema-1.0 client with first-run disclosure, a settings control, meaningful opt-out, strict payload construction, a 100-event local queue, at most three delivery attempts, and fail-open operation. Its audited HTTPS request identifies the application as `BUS-Core/<VERSION>` through `User-Agent`; this transport identity is not authentication, a user identifier, or payload tracking. Retry is trigger-driven rather than continuously scheduled, and shutdown does not flush or wait for the daemon delivery worker. An event or milestone is complete only after Lighthouse acknowledges its exact event ID; pending, acknowledged, rejected, dead-letter, last-success, status, and error-category delivery diagnostics remain local. Outbound events contain no persistent installation identifier. Allowed product evidence is limited to first launch, once-per-version release adoption, startup/manual update checks, successful update staging, reliability, and one-time successful use of major product areas. Module opens, active-day signals, returning-installation measures, sessions, engagement, retention, and cross-day profiles are prohibited. The schema-1.0 receiver/migration baseline was deployed and production-verified at Lighthouse 1.27.0 with migration 0015; Lighthouse's own SOT is authority for its current deployed version, and any BUS Core tag or public release remains owner-controlled.
+* Absolute "no telemetry" claims are retired. BUS Core v1.4.3 includes the Lighthouse schema-1.0 client with first-run disclosure, a settings control, meaningful opt-out, strict payload construction, a 100-event local queue, at most three delivery attempts, and fail-open operation. Its audited HTTPS request identifies the application as `BUS-Core/<VERSION>` through `User-Agent`; this transport identity is not authentication, a user identifier, or payload tracking. Retry is trigger-driven rather than continuously scheduled, and shutdown does not flush or wait for the daemon delivery worker. An event or milestone is complete only after Lighthouse acknowledges its exact event ID; pending, acknowledged, rejected, dead-letter, last-success, status, and error-category delivery diagnostics remain local. Outbound events contain no persistent installation identifier. Allowed product evidence is limited to first launch, once-per-version release adoption, startup/manual update checks, successful update staging, reliability, and one-time successful use of major product areas. Module opens, active-day signals, returning-installation measures, sessions, engagement, retention, and cross-day profiles are prohibited. The schema-1.0 receiver/migration baseline was deployed and production-verified at Lighthouse 1.27.0 with migration 0015; Lighthouse's own SOT is authority for its current deployed version, and any BUS Core tag or public release remains owner-controlled.
 * Business content, including customer, supplier, employee, item, recipe, invoice, quantity, financial, document, raw database, filepath, and machine-fingerprint data, MUST NOT enter product telemetry.
 
 
@@ -580,6 +580,7 @@
 
 ## 9. Security & Diagnostics
 
+* **HTTP Host authority:** Before CORS and session handling, accept only `localhost` and `127.0.0.1` as request hostnames, independent of port, account state, and development mode. Reject other hostnames with HTTP 400 without issuing cookies or redirecting. This does not replace loopback binding or authentication.
 * **Session Authority:** `GET /session/token` is unclaimed-mode compatibility: while zero auth users exist it returns the current token and sets `bus_session`. Once claimed, it returns `login_required`; protected routes require a valid DB-backed `bus_auth_session`. Exact public exceptions, including `GET /app/update/check`, bypass the global session requirement.
 
 * **Validator Authority:** `core.api.http` (`session_guard`, `validate_session_token`, `require_token_ctx`) is the canonical protected-route validator. `tgc.security.require_token_ctx` is a compatibility wrapper and must delegate to the canonical path.
@@ -595,7 +596,7 @@
 
 
 * 
-**Telemetry boundary:** Business analytics remain local to the SQLite DB. BUS Core v1.4.2's optional product client is authorized to emit only Lighthouse-allowlisted first-launch, release/update, first-success, and reliability event names with the exact schema-1.0 common context. It emits no persistent installation identifier, module opens, active-day signals, sessions, engagement, retention, or cross-day profile. It is disclosed, controllable, meaningfully optional, bounded, non-blocking, and prohibited from accepting business content. The schema-1.0 receiver/migration baseline was deployed and production-verified at Lighthouse 1.27.0 with migration 0015; Lighthouse's own SOT remains authority for its current deployed version, and this BUS Core client release remains owner-controlled.
+**Telemetry boundary:** Business analytics remain local to the SQLite DB. BUS Core v1.4.3's optional product client is authorized to emit only Lighthouse-allowlisted first-launch, release/update, first-success, and reliability event names with the exact schema-1.0 common context. It emits no persistent installation identifier, module opens, active-day signals, sessions, engagement, retention, or cross-day profile. It is disclosed, controllable, meaningfully optional, bounded, non-blocking, and prohibited from accepting business content. The schema-1.0 receiver/migration baseline was deployed and production-verified at Lighthouse 1.27.0 with migration 0015; Lighthouse's own SOT remains authority for its current deployed version, and this BUS Core client release remains owner-controlled.
 
 ### Analytics Operations Contract
 
@@ -1410,7 +1411,8 @@ UI
 - Manufacturing recent-runs panel applies UI-only grouping keyed by `source_id` for display labeling; no domain quantity/cost derivation was added.
 
 Launcher
-- Tray/logo image load path is guarded; failures produce a warning and use safe fallback imagery to avoid hard crash.
+- The native Windows launcher uses core/runtime/windows_tray.py and the existing pywin32 bindings. The tray and executable use core/ui/Logo.ico. A failed icon load logs a warning and uses the shared Windows application icon. Docker and source development mode require no tray initialization.
+- Double-click opens the dashboard. The tray menu offers Open Dashboard, Show Console and Quit BUS Core. Explorer restart restores the icon. On quit the launcher requests server shutdown before forcing exit after a bounded wait. Tray startup failure remains logged and visible.
 
 Test stub
 - Local httpx shim now preserves caller-provided `Content-Type`; `application/json` is injected only when absent.

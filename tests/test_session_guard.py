@@ -80,7 +80,7 @@ def test_client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
 
     # Let's just update the test to accept whatever token comes back.
     monkeypatch.setenv("BUS_DEV", "1")
-    with TestClient(http.APP) as client:
+    with TestClient(http.APP, base_url="http://127.0.0.1:8765") as client:
         yield client
 
 

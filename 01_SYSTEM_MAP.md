@@ -58,7 +58,7 @@ Stability in the current phase comes from keeping these authority lines singular
 | Component | Status | Owner / entry | Talks to |
 | --- | --- | --- | --- |
 | FastAPI app | Canonical | `core/api/http.py` | SQLite, journals, secrets, broker, UI static assets, update manifest host. |
-| Native launcher | Canonical | `launcher.py` | FastAPI app, browser, tray icon, local port. |
+| Native launcher | Canonical | `launcher.py` | FastAPI app, browser, local port and native Windows tray via `core/runtime/windows_tray.py`. |
 | SPA shell | Canonical | `core/ui/shell.html`, `core/ui/app.js` | `/session/token`, `/app/*`, `/openapi.json`, `/license/EULA.md`. |
 | SQLite persistence | Canonical | `core/appdb/engine.py`, `core/appdb/models*.py` | AppData DB files or `BUS_DB` override. |
 | Journals / logs | Canonical | `core/journal/*`, `core/api/http.py`, `tgc/logging_setup.py` | `%LOCALAPPDATA%\BUSCore\app\data\journals`, runtime log files. |

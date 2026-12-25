@@ -29,8 +29,6 @@ def _write_lock(path: Path, *, pid: int, db_path: Path, port: int | None = 8765)
 
 def _import_launcher(monkeypatch: pytest.MonkeyPatch):
     _stub_crypto(monkeypatch)
-    fake_pystray = types.SimpleNamespace(Menu=object, MenuItem=object, Icon=object)
-    monkeypatch.setitem(sys.modules, "pystray", fake_pystray)
     sys.modules.pop("launcher", None)
     return importlib.import_module("launcher")
 
@@ -237,5 +235,5 @@ def test_server_only_startup_still_blocks_on_live_owner(tmp_path: Path, monkeypa
     from fastapi.testclient import TestClient
 
     with pytest.raises(instance_lock.InstanceOwnershipError):
-        with TestClient(api_http.APP):
+        with TestClient(api_http.APP, base_url="http://127.0.0.1:8765"):
             pass

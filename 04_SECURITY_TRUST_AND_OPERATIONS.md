@@ -54,11 +54,13 @@ Core trust is not only about preventing compromise. It is also about preserving 
 | Conservative ready promotion | Canonical guarded staging step | `core/services/update_promote.py`, `core/runtime/update_cache.py` | Local update cache state | Manual stage writes version+sha keyed `verified_ready_versions` only when prior trust stages agree and the confined ZIP, version directory, and EXE still exist. |
 | Verified handoff on next start | Canonical | `launcher.py` | Native launcher startup | After DB ownership lock, launcher scans verified-ready records, chooses the newest SemVer version newer than the running `VERSION`, and applies launch policy (`ask`, `always_newest`, `current_only`) without overwriting the running EXE. |
 
-Manual update staging remains authenticated, write-gated, and user-triggered. This release does not introduce auto-install, startup auto-update, or silent background update behavior. BUS Core v1.4.2 includes the disclosed optional product telemetry client described in the SOT and privacy statement.
+Manual update staging remains authenticated, write-gated, and user-triggered. This release does not introduce auto-install, startup auto-update, or silent background update behavior. BUS Core v1.4.3 includes the disclosed optional product telemetry client described in the SOT and privacy statement.
 
 The schema-1.0 receiver/migration baseline was deployed and production-verified at Lighthouse 1.27.0 with migration 0015; Lighthouse's own SOT remains authority for its current deployed version. The corresponding client has disclosure, opt-out, strict payload construction, a bounded queue, trigger-driven delivery attempts, exact event acknowledgement, and fail-open behavior. A delayed record is not continuously scheduled and shutdown does not flush/join the daemon worker. Neither Lighthouse availability nor telemetry delivery may become a prerequisite for normal self-managed operation. Business content remains prohibited from telemetry payloads.
 
 ## Trust model
+
+The outermost application middleware validates Host before CORS and session handling in both auth modes. Only localhost and 127.0.0.1 are accepted. Keep host publishing restricted to loopback. A trusted Host header does not authenticate a caller.
 
 ### Product trust requirements
 

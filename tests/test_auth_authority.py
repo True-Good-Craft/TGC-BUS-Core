@@ -95,7 +95,7 @@ def test_auth_authority_routes_share_same_session_contract(bus_client) -> None:
     assert wrapper_resp.status_code == 200
     assert canonical_resp.status_code == 200
 
-    with TestClient(api_http.APP) as anon_client:
+    with TestClient(api_http.APP, base_url="http://127.0.0.1:8765") as anon_client:
         anon_wrapper = anon_client.get("/app/system/state")
         anon_canonical = anon_client.get("/oauth/google/status")
 

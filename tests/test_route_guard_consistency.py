@@ -217,7 +217,7 @@ def test_anonymous_sensitive_reads_and_writes_fail(monkeypatch: pytest.MonkeyPat
         ("post", "/app/config", {"json": {"ui": {"theme": "system"}}}),
     ]
 
-    with TestClient(app) as anonymous_client:
+    with TestClient(app, base_url="http://127.0.0.1:8765") as anonymous_client:
         for method, path, kwargs in cases:
             response = getattr(anonymous_client, method)(path, **kwargs)
             assert response.status_code == 401, f"{method.upper()} {path}: {response.text}"
@@ -226,7 +226,7 @@ def test_anonymous_sensitive_reads_and_writes_fail(monkeypatch: pytest.MonkeyPat
 def test_writes_disabled_blocks_ledger_finance_and_config_mutations(monkeypatch: pytest.MonkeyPatch) -> None:
     app = _guard_test_app(monkeypatch, allow_writes=False)
     headers = {"Cookie": f"bus_session={TEST_SESSION_TOKEN}"}
-    with TestClient(app) as client:
+    with TestClient(app, base_url="http://127.0.0.1:8765") as client:
         cases = [
             ("/app/stock/in", {"item_id": 1, "quantity_decimal": "1", "uom": "ea", "unit_cost_cents": 0}),
             ("/app/finance/expense", {"amount_cents": 1}),
@@ -243,7 +243,7 @@ def test_authenticated_config_flow_still_passes(monkeypatch: pytest.MonkeyPatch)
     app = _guard_test_app(monkeypatch, allow_writes=True)
     headers = {"Cookie": f"bus_session={TEST_SESSION_TOKEN}"}
 
-    with TestClient(app) as client:
+    with TestClient(app, base_url="http://127.0.0.1:8765") as client:
         get_response = client.get("/app/config", headers=headers)
         post_response = client.post("/app/config", json={"ui": {"theme": "system"}}, headers=headers)
 

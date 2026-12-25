@@ -22,7 +22,7 @@ OWNER_PASSWORD = "correct horse battery staple"
 
 
 def _anonymous_client(bus_client) -> TestClient:
-    return TestClient(bus_client["api_http"].APP)
+    return TestClient(bus_client["api_http"].APP, base_url="http://127.0.0.1:8765")
 
 
 def _setup_owner(client: TestClient) -> int:
