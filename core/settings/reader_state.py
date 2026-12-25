@@ -129,7 +129,7 @@ def _protected_runtime_paths() -> list[Path]:
     return paths
 
 
-def validate_allowed_local_root(path_value: Any) -> str:
+def _checked_root_path(path_value: Any) -> Path:
     if not isinstance(path_value, (str, Path)):
         raise ValueError("local_root_invalid")
     raw = str(path_value).strip()
@@ -174,7 +174,37 @@ def validate_allowed_local_root(path_value: Any) -> str:
             if normalized_slash == prefix or normalized_slash.startswith(prefix + "/"):
                 raise ValueError("local_root_forbidden")
 
-    resolved = Path(raw).resolve(strict=False)
+    # Only native absolute paths can be local roots. Build from a fixed
+    # filesystem anchor and individual leaf names, never a supplied prefix.
+    if os.name == "nt":
+        anchors = {letter + ":": Path(letter + ":\\") for letter in "ABCDEFGHIJKLMNOPQRSTUVWXYZ"}
+        anchor = anchors.get(drive.upper())
+        if anchor is None:
+            raise ValueError("local_root_forbidden")
+    else:
+        if is_win_style or pure.anchor != "/":
+            raise ValueError("local_root_forbidden")
+        anchor = Path("/")
+
+    candidate = anchor
+    for part in pure.parts[1:]:
+        leaf = os.path.basename(part)
+        if not leaf or leaf != part or leaf in {".", ".."}:
+            raise ValueError("local_root_forbidden")
+        if os.name == "nt" and (":" in leaf or leaf.endswith((" ", ".")) or PureWindowsPath(leaf).is_reserved()):
+            raise ValueError("local_root_forbidden")
+        candidate = candidate / leaf
+    return candidate
+
+
+def validate_allowed_local_root(path_value: Any) -> str:
+    candidate = _checked_root_path(path_value)
+    try:
+        resolved = candidate.resolve(strict=False)
+    except (OSError, RuntimeError) as exc:
+        raise ValueError("local_root_invalid") from exc
+    # Apply the same folder rules to the actual destination of links/junctions.
+    _checked_root_path(resolved)
     if resolved == resolved.parent:
         raise ValueError("local_root_forbidden")
 

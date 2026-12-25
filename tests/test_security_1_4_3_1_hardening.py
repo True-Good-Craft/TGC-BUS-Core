@@ -287,3 +287,34 @@ def test_spdx_headers_and_license_consolidation_clean():
     assert not (repo_root / "core" / "NOTICE").exists()
     for plugin in ("google_drive", "notion", "reader"):
         assert not (repo_root / "plugins" / plugin / "LICENSE").exists()
+
+
+def test_local_root_checks_resolved_destination(tmp_path, monkeypatch):
+    from core.settings.reader_state import validate_allowed_local_root
+
+    folder = tmp_path / "Shop files"
+    assert validate_allowed_local_root(folder) == str(folder.resolve())
+    original = Path.resolve
+    protected = tmp_path / ".ssh"
+    monkeypatch.setattr(Path, "resolve", lambda self, **kw: protected if self == folder else original(self, **kw))
+    with pytest.raises(ValueError, match="local_root_forbidden"):
+        validate_allowed_local_root(folder)
+
+
+def test_upload_response_is_limited_to_public_fields(monkeypatch):
+    import asyncio
+    from io import BytesIO
+    from fastapi import HTTPException, UploadFile
+    from core.api import http
+
+    def upload(result):
+        monkeypatch.setattr(http, "stage_uploaded_backup", lambda *_: result)
+        return asyncio.run(http.app_import_upload(UploadFile(file=BytesIO(b"test"), filename="test.db.gcm")))
+
+    success = {"ok": True, "path": "test.db.gcm", "bytes_written": 4}
+    assert upload(dict(success, debug="private")) == success
+    for value, expected in (("private", "upload_failed"), ("incompatible_schema", "incompatible_schema")):
+        with pytest.raises(HTTPException) as caught:
+            upload({"ok": False, "error": value})
+        assert caught.value.status_code == 400
+        assert caught.value.detail == {"error": expected}

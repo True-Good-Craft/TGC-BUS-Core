@@ -1299,8 +1299,11 @@ async def app_import_upload(
     data = await file.read(MAX_BACKUP_UPLOAD_BYTES + 1)
     res = stage_uploaded_backup(file.filename, data)
     if not res.get("ok"):
-        raise HTTPException(status_code=400, detail={"error": res.get("error", "upload_failed")})
-    return res
+        for code in ("bad_container", "incompatible_schema", "upload_too_large"):
+            if res.get("error") == code:
+                raise HTTPException(status_code=400, detail={"error": code})
+        raise HTTPException(status_code=400, detail={"error": "upload_failed"})
+    return {"ok": True, "path": res["path"], "bytes_written": res["bytes_written"]}
 
 
 @protected.post("/app/db/import/preview")

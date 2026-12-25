@@ -176,8 +176,9 @@ def stage_uploaded_backup(upload_name: str | None, data: bytes) -> Dict[str, obj
     try:
         validate_container_header(bytes(data))
     except ValueError as exc:
-        err = str(exc) if str(exc) in {"bad_container", "incompatible_schema"} else "bad_container"
-        return {"ok": False, "error": err}
+        if str(exc) == "incompatible_schema":
+            return {"ok": False, "error": "incompatible_schema"}
+        return {"ok": False, "error": "bad_container"}
 
     safe_name = _safe_backup_upload_filename(upload_name)
     ts = time.strftime("%Y%m%d-%H%M%S", time.localtime())

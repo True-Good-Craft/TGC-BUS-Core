@@ -5,6 +5,7 @@
 ## [1.4.4] - 2026-12-25
 
 ### Release preparation
+- Internal revision 1.4.4.1 validates native folder components and resolved link destinations. Backup uploads return only defined response fields and public error codes.
 - Promoted public `VERSION` from `1.4.3` to `1.4.4` and set `INTERNAL_VERSION` to `1.4.4.0`. Synchronized the Windows version resource, package metadata, SOT, documentation and UI cache keys.
 - Replaced the Start Fresh browser prompt with a masked password dialog, and made a rejected owner password report itself as incorrect.
 - Logged a warning when a saved `local_roots` entry is ignored because it is no longer allowed.
