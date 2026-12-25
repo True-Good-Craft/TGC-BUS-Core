@@ -85,7 +85,7 @@ Manifest compatibility is a release boundary for this bridge release: deployed c
 
 ## Observed Update Check Flow
 
-1. The sidebar startup controller calls `GET /app/update/check?source=startup`; Settings `Check now` calls `GET /app/update/check?source=manual`. Home consumes the startup result and does not issue another request.
+1. The sidebar startup controller calls `GET /app/update/check?source=startup`; the sidebar `Check now` button calls `GET /app/update/check?source=manual`. Home consumes the startup result and does not issue another request.
 2. The backend enforces `updates.enabled` and `updates.check_on_startup` for startup requests and executes at most one startup check per app launch. Manual `Check now` remains available regardless of those two automatic-check gates.
 3. Route loads the configured `updates.channel` and `updates.manifest_url` from `%LOCALAPPDATA%\BUSCore\config.json`.
 4. `UpdateService.check()` validates the current runtime version as strict SemVer.

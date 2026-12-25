@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+## [1.4.3] - 2026-12-25
+
+### Release preparation
+- Promoted public `VERSION` from `1.4.2` to `1.4.3` and reset `INTERNAL_VERSION` from `1.4.2.5` to `1.4.3.0`. Synchronized the Windows version resource, package metadata, SOT, documentation and UI cache keys.
+- See [release notes](docs/releases/v1.4.3.md) for upgrade guidance. Earlier working revisions below record the version at the time of each change.
+
 ### Native launcher
 - Switched the Windows tray and executable icon to a bundled ICO and the existing pywin32 bindings. Double-click opens the dashboard. The tray menu retains dashboard, console and quit actions.
 - Removed Pillow and pystray from runtime and build requirements, including the Pillow dependency flagged by CVE-2026-137940. Regenerated both hash locks with uv 0.11.33, removing unused six and Linux python-xlib.
