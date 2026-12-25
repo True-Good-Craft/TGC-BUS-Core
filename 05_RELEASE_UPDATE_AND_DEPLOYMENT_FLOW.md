@@ -37,6 +37,8 @@ In the current stabilization phase, trustworthy release infrastructure means ope
 
 ## Build and package outputs
 
+The Windows build probes pywin32 tray bindings and PyInstaller. BUS-Core.spec embeds core/ui/Logo.ico as the executable icon and includes it in the UI assets for the tray. It excludes the retired PIL and pystray modules even in reused environments. Verify their absence in the frozen archive, tray menu actions, dashboard double-click, icon restoration and bounded shutdown during Windows release validation.
+
 | Output | Status | Produced by | Destination |
 | --- | --- | --- | --- |
 | Windows one-file EXE | Canonical | `scripts/build_core.ps1` + `BUS-Core.spec` | `dist/BUS-Core.exe`, copied to `dist/BUS-Core-<VERSION>.exe` |

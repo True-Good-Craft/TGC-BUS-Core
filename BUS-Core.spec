@@ -17,7 +17,7 @@ a = Analysis(
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],
-    excludes=[],
+    excludes=["PIL", "pystray"],  # Reused build environments may retain retired packages.
     noarchive=False,
     optimize=0,
 )
@@ -45,6 +45,6 @@ exe = EXE(
     target_arch=None,
     codesign_identity=None,
     entitlements_file=None,
-    icon=str(ROOT / 'core' / 'ui' / 'Logo.png'),
+    icon=str(ROOT / 'core' / 'ui' / 'Logo.ico'),
     version=str(ROOT / 'scripts' / '_win_version_info.txt'),
 )

@@ -388,8 +388,8 @@ Invoke-NativeChecked `
 
 $pyInstallerVersion = Invoke-NativeCapture `
   -FilePath $venvPy `
-  -Arguments @("-c", "import importlib.metadata as m; from PIL import Image; print(m.version('pyinstaller'))") `
-  -Description "PyInstaller and Pillow dependency probe"
+  -Arguments @("-c", "import importlib.metadata as m; import win32api, win32con, win32gui; print(m.version('pyinstaller'))") `
+  -Description "PyInstaller and Windows tray dependency probe"
 $expectedPyInstallerVersion = (
   Select-String -LiteralPath $buildLock -Pattern '^pyinstaller==([^\s\\]+)(?:\s+\\)?$'
 ).Matches.Groups[1].Value

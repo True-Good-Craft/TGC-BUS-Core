@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Native launcher
+- Switched the Windows tray and executable icon to a bundled ICO and the existing pywin32 bindings. Double-click opens the dashboard. The tray menu retains dashboard, console and quit actions.
+- Removed Pillow and pystray from runtime and build requirements, including the Pillow dependency flagged by CVE-2026-137940. Regenerated both hash locks with uv 0.11.33, removing unused six and Linux python-xlib.
+
 ### Security
 - Restricted incoming HTTP hostnames to localhost and 127.0.0.1 for native and Docker installations. Custom deployment hostnames now receive HTTP 400.
 

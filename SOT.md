@@ -1411,7 +1411,8 @@ UI
 - Manufacturing recent-runs panel applies UI-only grouping keyed by `source_id` for display labeling; no domain quantity/cost derivation was added.
 
 Launcher
-- Tray/logo image load path is guarded; failures produce a warning and use safe fallback imagery to avoid hard crash.
+- The native Windows launcher uses core/runtime/windows_tray.py and the existing pywin32 bindings. The tray and executable use core/ui/Logo.ico. A failed icon load logs a warning and uses the shared Windows application icon. Docker and source development mode require no tray initialization.
+- Double-click opens the dashboard. The tray menu offers Open Dashboard, Show Console and Quit BUS Core. Explorer restart restores the icon. On quit the launcher requests server shutdown before forcing exit after a bounded wait. Tray startup failure remains logged and visible.
 
 Test stub
 - Local httpx shim now preserves caller-provided `Content-Type`; `application/json` is injected only when absent.

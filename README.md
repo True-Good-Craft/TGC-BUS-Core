@@ -138,7 +138,7 @@ BUS Core v1.4.2 makes optional version-aware update checks and includes a strict
 > Note: Windows Defender or SmartScreen may warn on first run. This repo does not currently guarantee automated code-signing for every Windows release.
 
 The application runs in the **system tray**.  
-Double-click the tray icon to open the dashboard.
+Double-click the tray icon to open the dashboard. Right-click for **Open Dashboard**, **Show Console**, or **Quit BUS Core**. The Windows launcher uses the native notification area. Docker runs without a desktop tray.
 
 ---
 

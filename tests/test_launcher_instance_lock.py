@@ -29,8 +29,6 @@ def _write_lock(path: Path, *, pid: int, db_path: Path, port: int | None = 8765)
 
 def _import_launcher(monkeypatch: pytest.MonkeyPatch):
     _stub_crypto(monkeypatch)
-    fake_pystray = types.SimpleNamespace(Menu=object, MenuItem=object, Icon=object)
-    monkeypatch.setitem(sys.modules, "pystray", fake_pystray)
     sys.modules.pop("launcher", None)
     return importlib.import_module("launcher")
 
