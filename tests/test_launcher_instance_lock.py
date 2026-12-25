@@ -237,5 +237,5 @@ def test_server_only_startup_still_blocks_on_live_owner(tmp_path: Path, monkeypa
     from fastapi.testclient import TestClient
 
     with pytest.raises(instance_lock.InstanceOwnershipError):
-        with TestClient(api_http.APP):
+        with TestClient(api_http.APP, base_url="http://127.0.0.1:8765"):
             pass

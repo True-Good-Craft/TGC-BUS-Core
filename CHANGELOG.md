@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+### Security
+- Restricted incoming HTTP hostnames to localhost and 127.0.0.1 for native and Docker installations. Custom deployment hostnames now receive HTTP 400.
+
 ### November maintenance pass
 - Cleared GHSA-xmj3-9gf7-h52w reported by the blocking Windows locked dependency audit by moving the pinned build toolchain `setuptools` 84.0.0 → 84.1.0 in `requirements-build.txt` and `pyproject.toml`, and refreshing only that package in `requirements-windows.lock.txt` with `uv pip compile --upgrade-package setuptools`. No runtime package changed.
 - Applied the SHA-pinned GitHub Actions patch/minor bumps from Dependabot #554 (`actions/setup-python` v7.1.0, `docker/login-action` v4.7.0, `github/codeql-action/upload-sarif` v4.39.1) with the traceability that Dependabot cannot supply.

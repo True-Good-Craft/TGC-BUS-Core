@@ -1,6 +1,8 @@
 # BUS Core API Contract
 Status: Authoritative declared-truth pass
 
+All HTTP routes, including public endpoints and preflight requests, require a Host hostname of `localhost` or `127.0.0.1`. Other hostnames receive HTTP 400 (plain text) before authentication, without redirects or session cookies. The port may vary.
+
 This document describes the current supported BUS Core API as mounted by the runtime today. It is a truth-reconciliation document, not a design target. Mounted routes are not all equally canonical.
 
 Its purpose is to preserve predictability and prevent silent contract drift. If a route exists but is secondary, legacy, stubbed, or drifted, it should be described that way instead of being promoted into the canonical surface.

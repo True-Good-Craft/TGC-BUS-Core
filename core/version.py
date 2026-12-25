@@ -23,6 +23,6 @@
 VERSION = "1.4.2"
 
 # Internal working revision. Agents may bump this on meaningful repo changes.
-INTERNAL_VERSION = "1.4.2.3"
+INTERNAL_VERSION = "1.4.2.4"
 
 __all__ = ["VERSION", "INTERNAL_VERSION"]

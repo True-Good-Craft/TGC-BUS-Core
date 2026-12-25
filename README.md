@@ -187,6 +187,8 @@ docker run -p 127.0.0.1:8765:8765 ghcr.io/true-good-craft/tgc-bus-core:latest
 
 Docker is optional. Native Windows builds are supported.
 
+Open BUS Core using `http://localhost:8765` or `http://127.0.0.1:8765` (adjust the port if needed). Custom hostnames, machine names and LAN addresses receive HTTP 400, including for health checks. This applies to Windows and Docker.
+
 Docker Compose defaults to loopback-only host publishing: `127.0.0.1:8765:8765`. BUS Core is local-first software; it is not safe for LAN or public exposure by default. The default session model is intended for local loopback use, not multi-user network hosting. Any non-loopback Docker deployment requires explicit operator action, a clearly separated override, and stronger access controls around the host, network, and `/session/token` bootstrap surface.
 
 

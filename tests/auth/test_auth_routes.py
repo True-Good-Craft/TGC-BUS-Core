@@ -29,17 +29,17 @@ def _legacy_session_token(bus_client) -> str:
 
 
 def _legacy_client(bus_client) -> TestClient:
-    client = TestClient(bus_client["api_http"].APP)
+    client = TestClient(bus_client["api_http"].APP, base_url="http://127.0.0.1:8765")
     client.headers.update({"Cookie": f"bus_session={_legacy_session_token(bus_client)}"})
     return client
 
 
 def _anonymous_client(bus_client) -> TestClient:
-    return TestClient(bus_client["api_http"].APP)
+    return TestClient(bus_client["api_http"].APP, base_url="http://127.0.0.1:8765")
 
 
 def _auth_only_client(bus_client, auth_token: str) -> TestClient:
-    client = TestClient(bus_client["api_http"].APP)
+    client = TestClient(bus_client["api_http"].APP, base_url="http://127.0.0.1:8765")
     client.headers.update({"Cookie": f"{AUTH_SESSION_COOKIE}={auth_token}"})
     return client
 
@@ -54,6 +54,15 @@ def _auth_token_from_client(client: TestClient) -> str:
         if name == AUTH_SESSION_COOKIE and value:
             return value
     raise AssertionError("missing auth session cookie")
+
+
+def test_claimed_host_guard(bus_client):
+    client = _anonymous_client(bus_client)
+    _setup_owner(client)
+    assert client.get("/session/token").status_code == 401
+    response = client.get("/auth/me", headers={"Host": "outside.invalid"})
+    assert response.status_code == 400
+    assert "set-cookie" not in response.headers
 
 
 def _setup_owner(client) -> dict:

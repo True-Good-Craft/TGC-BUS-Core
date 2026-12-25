@@ -5,7 +5,7 @@ from fastapi.testclient import TestClient
 from core.api import http
 
 def _client():
-    return TestClient(http.app)
+    return TestClient(http.app, base_url="http://127.0.0.1:8765")
 
 def _get_auth_headers(client: TestClient):
     r = client.get("/session/token")

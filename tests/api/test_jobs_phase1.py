@@ -295,7 +295,7 @@ def test_cancelled_jobs_have_no_future_execution_placeholders(bus_client):
 def test_job_routes_require_auth_and_write_gate_but_reads_survive_read_only(bus_client):
     client = bus_client["client"]
     job = _create_job(client)
-    anonymous = TestClient(bus_client["api_http"].APP)
+    anonymous = TestClient(bus_client["api_http"].APP, base_url="http://127.0.0.1:8765")
 
     assert anonymous.get("/app/jobs").status_code == 401
 

@@ -580,6 +580,7 @@
 
 ## 9. Security & Diagnostics
 
+* **HTTP Host authority:** Before CORS and session handling, accept only `localhost` and `127.0.0.1` as request hostnames, independent of port, account state, and development mode. Reject other hostnames with HTTP 400 without issuing cookies or redirecting. This does not replace loopback binding or authentication.
 * **Session Authority:** `GET /session/token` is unclaimed-mode compatibility: while zero auth users exist it returns the current token and sets `bus_session`. Once claimed, it returns `login_required`; protected routes require a valid DB-backed `bus_auth_session`. Exact public exceptions, including `GET /app/update/check`, bypass the global session requirement.
 
 * **Validator Authority:** `core.api.http` (`session_guard`, `validate_session_token`, `require_token_ctx`) is the canonical protected-route validator. `tgc.security.require_token_ctx` is a compatibility wrapper and must delegate to the canonical path.

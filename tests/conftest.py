@@ -191,7 +191,7 @@ def _isolated_bus_client(
 
     set_writes_enabled(True)
     try:
-        with TestClient(api_http.APP) as client:
+        with TestClient(api_http.APP, base_url="http://127.0.0.1:8765") as client:
             session_token = api_http._load_or_create_token()
             api_http.app.state.app_state.tokens._rec.token = session_token
             client.headers.update({"Cookie": f"bus_session={session_token}"})

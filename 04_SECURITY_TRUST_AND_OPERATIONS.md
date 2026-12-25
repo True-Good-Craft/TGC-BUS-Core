@@ -60,6 +60,8 @@ The schema-1.0 receiver/migration baseline was deployed and production-verified 
 
 ## Trust model
 
+The outermost application middleware validates Host before CORS and session handling in both auth modes. Only localhost and 127.0.0.1 are accepted. Keep host publishing restricted to loopback. A trusted Host header does not authenticate a caller.
+
 ### Product trust requirements
 
 - Core must remain locally operable and fully useful without accounts, Pro, or forced cloud dependency.

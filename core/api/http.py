@@ -60,6 +60,7 @@ from starlette.responses import RedirectResponse, Response
 import requests
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.middleware.cors import CORSMiddleware
+from starlette.middleware.trustedhost import TrustedHostMiddleware
 from starlette.status import HTTP_401_UNAUTHORIZED
 from sqlalchemy import text
 from sqlalchemy.exc import OperationalError, SQLAlchemyError
@@ -1029,6 +1030,14 @@ app.add_middleware(
     allow_origins=["http://127.0.0.1:8765", "http://localhost:8765"],
     allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
     allow_headers=["Accept", "Content-Type"],
+)
+
+
+# Register last so host validation runs before CORS and session handling.
+app.add_middleware(
+    TrustedHostMiddleware,
+    allowed_hosts=["127.0.0.1", "localhost"],
+    www_redirect=False,
 )
 
 
