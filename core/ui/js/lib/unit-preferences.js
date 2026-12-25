@@ -1,3 +1,6 @@
+// Copyright (C) 2025-2026 True Good Craft
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
 /* Expose a simple helper to choose default display units based on settings */
 import { DIM_DEFAULTS_METRIC, DIM_DEFAULTS_IMPERIAL } from './units.js';
 export function preferredUnitForDimension(dimension){

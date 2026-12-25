@@ -1,3 +1,4 @@
+# Copyright (C) 2025-2026 True Good Craft
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Windows notification area adapter. Only invoked by the native launcher."""
 from __future__ import annotations

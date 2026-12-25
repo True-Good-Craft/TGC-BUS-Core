@@ -25,7 +25,7 @@
 | Dev/smoke HTTP launcher | Secondary | `scripts/launch.ps1` | Scripted helper for smoke/dev automation against `core.api.http:create_app`; not a supported native runtime entry. |
 | UI routing / boot | Canonical | `core/ui/app.js`, `core/ui/shell.html` | Hash routes, onboarding redirects, version badge, startup update check. |
 | API contract | Canonical | Mounted routes in `core/api/http.py` and `core/api/routes/*` | Detailed in `02_API_AND_UI_CONTRACT_MAP.md`. |
-| Persistence schema | Canonical | `core/appdb/models.py`, `core/appdb/models_recipes.py`, `core/api/http.py::startup_migrations()` | SQL files in `migrations/` are supplementary, not the only authority. |
+| Persistence schema | Canonical | `core/appdb/models.py`, `core/appdb/models_recipes.py`, `core/api/http.py::startup_migrations()` | SQLAlchemy models and additive startup migrations own schema evolution. |
 | Invoice truth | Canonical | `core/appdb/models_invoices.py`, `core/services/invoices.py`, `core/api/routes/invoices.py` | Local invoice headers/lines/statuses are Core-owned. Invoice lines are billing records only, and paid invoices create one invoice-linked sale `CashEvent`; email, payment links, portals, sync, recurring billing, reminders, and automation remain outside Core. |
 | UI theme variants | Presentation-only | `core/ui/js/theme.js`, `core/ui/js/cards/settings.js`, `core/ui/css/app.css` | The existing Settings theme dropdown is the only selector. Variant choice lives in browser `localStorage` as `bus.ui.themeVariant` and must not become backend config or business authority. |
 | Durable settings config | Canonical | `%LOCALAPPDATA%\BUSCore\config.json` via `core/config/manager.py` | Root config is the single app-runtime settings authority; `%LOCALAPPDATA%\BUSCore\app\config.json` is legacy compatibility input only. |
@@ -46,7 +46,6 @@ Stability in the current phase comes from keeping these authority lines singular
 | `tgc/` | App state, tokens, settings, logging, compatibility shims. |
 | `config/` | Repository-shipped policy/plugin config. |
 | `data/` | Repo-local mutable state used by some subsystems (`index_state.json`, `settings_plugins.json`). |
-| `migrations/` | Supplemental SQL migration snippets. |
 | `plugins/`, `plugins_user/` | Plugin discovery roots. |
 | `scripts/` | Build, smoke, launch, release, seed helpers. |
 | `docs/` | Secondary docs; not primary authority over code. |

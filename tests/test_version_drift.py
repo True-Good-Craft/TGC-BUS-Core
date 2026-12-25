@@ -1,3 +1,4 @@
+# Copyright (C) 2025-2026 True Good Craft
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Drift guard: one canonical version source, no hardcoded semver in UI JS."""
 import re

@@ -70,7 +70,6 @@ Stability in this phase depends on one durable authority per class of state. Dur
 | Declared schema | Canonical | `core/appdb/models.py`, `core/appdb/models_recipes.py` | Primary table/column contract. |
 | Startup schema materialization | Canonical | `Base.metadata.create_all()` in `core/api/http.py::startup_migrations()` | Main runtime migration path. |
 | Additive startup patches | Canonical | `_ensure_schema_upgrades()` in `core/api/http.py` | Adds columns/indexes and normalizes vendor name index. |
-| SQL migration snippets | Secondary | `migrations/*.sql` | Supplemental evidence; not the only migration authority. |
 | Alembic / formal migration runner | Not determined from repository evidence | No `migrations/env.py` or versions tree detected | Formal migration toolchain not present in repo. |
 
 ## Storage locations by class
@@ -153,7 +152,7 @@ These files exist today, but they are not ideal durable authorities. They are be
 | First-run detection | Canonical | `core/api/routes/system_state.py` | Derived from DB counts across six tables. |
 | Onboarding completion flag | Secondary | `localStorage["bus.onboarding.completed"]` | UI-only suppression flag. |
 | EULA acceptance flag | Secondary | `localStorage["buscore.eulaAccepted"]` | UI-only acceptance state. |
-| Start fresh action | Canonical | `POST /app/system/start-fresh` | Switches bus mode to prod and recreates prod DB. |
+| Start fresh action | Canonical | `POST /app/system/start-fresh` | Snapshots any existing prod DB to `backups/pre-start-fresh-*.db` beside it, then switches bus mode to prod and recreates prod DB. |
 
 ## DB-backed auth state and route surface
 

@@ -1,3 +1,8 @@
+# Store text as LF in the repository
+* text=auto
+*.bat text eol=crlf
+*.sh text eol=lf
+
 # Do NOT LFS-track the official brand PNGs
 Flat-Dark.png -filter -diff -merge -text
 Glow-Hero.png -filter -diff -merge -text

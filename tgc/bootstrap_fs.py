@@ -1,3 +1,4 @@
+# Copyright (C) 2025-2026 True Good Craft
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Compatibility shim for legacy imports:
 #   from tgc.bootstrap_fs import DATA, LOGS, ensure_first_run, TOKEN_FILE

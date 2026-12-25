@@ -1,7 +1,7 @@
 # BUS Core API Contract
 Status: Authoritative declared-truth pass
 
-All HTTP routes, including public endpoints and preflight requests, require a Host hostname of `localhost` or `127.0.0.1`. Other hostnames receive HTTP 400 (plain text) before authentication, without redirects or session cookies. The port may vary.
+All HTTP routes, including public endpoints and preflight requests, require a Host hostname of `localhost` or `127.0.0.1`. Other hostnames receive HTTP 400 (plain text) before authentication, without redirects or session cookies. The port may vary. State-changing methods (`POST`, `PUT`, `PATCH`, `DELETE`) and `GET /app/update/check` additionally validate browser `Origin` (exact `scheme://host:port` match) and `Sec-Fetch-Site` (`same-origin` or `none`), returning HTTP 403 (`origin_not_allowed`) on cross-port or cross-site browser requests.
 
 This document describes the current supported BUS Core API as mounted by the runtime today. It is a truth-reconciliation document, not a design target. Mounted routes are not all equally canonical.
 
@@ -108,8 +108,8 @@ Its purpose is to preserve predictability and prevent silent contract drift. If 
     - `status`
 
 - `POST /app/system/start-fresh`
-  - Switch to prod mode and initialize a fresh prod DB.
-  - Requires session auth and `require_writes`.
+  - Switch to prod mode, snapshot any existing non-empty prod DB, and initialize a fresh prod DB.
+  - Requires session auth, `system.admin`, and `require_writes`. When `prod.db` has claimed users, requires `{ "owner_password": "<password>" }` matching an enabled owner or returns HTTP 409 (`owner_confirmation_required`).
   - Returns `{ "ok": true, "restart_required": true }`.
 
 ### Invoices

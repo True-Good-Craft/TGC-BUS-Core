@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Copyright (C) 2025-2026 True Good Craft
+# SPDX-License-Identifier: AGPL-3.0-or-later
+
 """
 BUS Core Dev Seeder
 Deterministic dataset for UI/Finance testing.

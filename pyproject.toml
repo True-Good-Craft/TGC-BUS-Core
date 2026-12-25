@@ -3,8 +3,9 @@ requires = ["setuptools==84.1.0", "wheel==0.48.0"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "tgc-alpha-core"
-version = "1.4.3"
-description = "Packaging stub for BUS Core."
+name = "tgc-bus-core"
+version = "1.4.4"
+description = "Packaging metadata for TGC BUS Core."
 readme = "README.md"
+license = { text = "AGPL-3.0-or-later" }
 requires-python = ">=3.11"

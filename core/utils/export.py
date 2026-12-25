@@ -41,9 +41,11 @@ from core.backup.restore_commit import (
 
 from core.backup.crypto import (
     CONTAINER_VERSION,
+    MAX_BACKUP_UPLOAD_BYTES,
     ContainerHeader,
     decrypt_bytes,
     encrypt_bytes,
+    validate_container_header,
 )
 # --- canonical paths (no writes to /exports on Linux) ---
 from core.config.paths import (
@@ -151,8 +153,33 @@ def list_exports() -> list[dict[str, object]]:
     return entries
 
 
-def stage_uploaded_backup(upload_name: str, data: bytes) -> Dict[str, object]:
-    safe_name = Path((upload_name or "upload.db.gcm").replace("\\", "/")).name
+def _safe_backup_upload_filename(upload_name: str | None) -> str:
+    raw_leaf = Path((upload_name or "upload.db.gcm").replace("\\", "/")).name
+    cleaned = "".join(ch if (ch.isalnum() or ch in "._-") else "_" for ch in raw_leaf).strip("._")
+    if not cleaned:
+        cleaned = "upload"
+    lower = cleaned.lower()
+    if lower.endswith(".db.gcm"):
+        stem = cleaned[:-7].strip("._") or "upload"
+    elif lower.endswith(".gcm"):
+        stem = cleaned[:-4].strip("._") or "upload"
+    else:
+        stem = Path(cleaned).stem.strip("._") or "upload"
+    return f"{stem[:80]}.db.gcm"
+
+
+def stage_uploaded_backup(upload_name: str | None, data: bytes) -> Dict[str, object]:
+    if not isinstance(data, (bytes, bytearray)):
+        return {"ok": False, "error": "bad_container"}
+    if len(data) > MAX_BACKUP_UPLOAD_BYTES:
+        return {"ok": False, "error": "upload_too_large"}
+    try:
+        validate_container_header(bytes(data))
+    except ValueError as exc:
+        err = str(exc) if str(exc) in {"bad_container", "incompatible_schema"} else "bad_container"
+        return {"ok": False, "error": err}
+
+    safe_name = _safe_backup_upload_filename(upload_name)
     ts = time.strftime("%Y%m%d-%H%M%S", time.localtime())
     EXPORTS_DIR.mkdir(parents=True, exist_ok=True)
     target = EXPORTS_DIR / f"upload-{ts}-{safe_name}"

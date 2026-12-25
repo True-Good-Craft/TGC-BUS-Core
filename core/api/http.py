@@ -39,7 +39,7 @@ from contextlib import asynccontextmanager
 from ctypes import wintypes
 from pathlib import Path
 from typing import Any, Dict, Generator, List, Optional
-from urllib.parse import urlencode
+from urllib.parse import urlencode, urlsplit
 
 from fastapi import FastAPI
 from fastapi import (
@@ -83,6 +83,7 @@ from core.runtime.policy import PolicyDecision
 from core.runtime.probe import PROBE_TIMEOUT_SEC
 from core.secrets import SecretError, Secrets
 from core.version import VERSION
+from core.backup.crypto import MAX_BACKUP_UPLOAD_BYTES
 from core.utils.export import (
     export_db,
     import_preview as _import_preview,
@@ -99,6 +100,7 @@ from pydantic import BaseModel, Field
 from core.domain.bootstrap import get_broker
 from core.settings.reader_state import (
     get_allowed_local_roots as _reader_roots,
+    is_safe_local_root as _is_safe_local_root,
     load_settings as _reader_load,
     save_settings as _reader_save,
     set_allowed_local_roots as _reader_set_roots,
@@ -315,17 +317,15 @@ async def maintenance_guard(request: Request, call_next):
 
 
 UI_DIR = ui_dir()
-# Mount brand to the repo root so Flat-Dark.png / Glow-Hero.png are reachable
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
 # --- BEGIN UI MOUNT ---
 app.mount("/ui", StaticFiles(directory=UI_DIR), name="ui")
-app.mount("/brand", StaticFiles(directory=str(REPO_ROOT)), name="brand")
 
 
 @app.get("/favicon.ico", include_in_schema=False)
 def favicon():
-    return FileResponse(REPO_ROOT / "Flat-Dark.png", media_type="image/png")
+    return FileResponse(UI_DIR / "Logo.ico", media_type="image/x-icon")
 
 
 @app.get("/")
@@ -475,7 +475,6 @@ PUBLIC_GET_PATHS = {
 PUBLIC_PREFIXES = (
     "/ui/",
     # "/dev/" removed to enforce middleware auth on dev routes
-    "/brand/",
     "/favicon.ico",
 )
 
@@ -1025,6 +1024,62 @@ async def session_guard(request: Request, call_next):
     return await call_next(request)
 
 
+_MUTATING_HTTP_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
+
+
+def _parse_origin_authority(scheme: str, netloc: str) -> tuple[str, str, int] | None:
+    clean_scheme = (scheme or "").strip().lower()
+    if clean_scheme not in {"http", "https"} or not netloc:
+        return None
+    try:
+        parsed = urlsplit(f"{clean_scheme}://{netloc}")
+        hostname = (parsed.hostname or "").strip().lower()
+        port = parsed.port or (443 if clean_scheme == "https" else 80)
+    except ValueError:
+        return None
+    if not hostname or parsed.username or parsed.password:
+        return None
+    return (clean_scheme, hostname, port)
+
+
+def _request_has_disallowed_browser_origin(request: Request) -> bool:
+    origin = request.headers.get("origin")
+    if origin is not None:
+        raw_origin = origin.strip()
+        if not raw_origin or raw_origin.lower() == "null":
+            return True
+        parsed_origin = urlsplit(raw_origin)
+        if parsed_origin.path not in {"", "/"} or parsed_origin.query or parsed_origin.fragment:
+            return True
+        origin_auth = _parse_origin_authority(parsed_origin.scheme, parsed_origin.netloc)
+        target_auth = _parse_origin_authority(request.url.scheme, request.headers.get("host", ""))
+        if origin_auth is None or target_auth is None or origin_auth != target_auth:
+            return True
+
+    sec_fetch_site = request.headers.get("sec-fetch-site")
+    if sec_fetch_site is not None:
+        if sec_fetch_site.strip().lower() not in {"same-origin", "none"}:
+            return True
+
+    return False
+
+
+@app.middleware("http")
+async def _origin_csrf_guard(request: Request, call_next):
+    method = request.method.upper()
+    if method == "OPTIONS":
+        return await call_next(request)
+    if method in _MUTATING_HTTP_METHODS or (
+        method == "GET" and request.url.path in PUBLIC_GET_PATHS
+    ):
+        if _request_has_disallowed_browser_origin(request):
+            return JSONResponse(
+                status_code=403,
+                content=error_envelope("origin_not_allowed"),
+            )
+    return await call_next(request)
+
+
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["http://127.0.0.1:8765", "http://localhost:8765"],
@@ -1241,7 +1296,7 @@ async def app_import_upload(
     _permission=Depends(require_permission(PERMISSION_BACKUP_RESTORE)),
     _w: None = Depends(require_writes),
 ):
-    data = await file.read()
+    data = await file.read(MAX_BACKUP_UPLOAD_BYTES + 1)
     res = stage_uploaded_backup(file.filename, data)
     if not res.get("ok"):
         raise HTTPException(status_code=400, detail={"error": res.get("error", "upload_failed")})
@@ -1794,9 +1849,14 @@ def _configured_local_roots() -> list[Path]:
     broker = _broker()
     try:
         settings = broker._catalog._providers["local_fs"]._settings()  # type: ignore[attr-defined]
-        return [Path(p) for p in settings.get("local_roots", []) if isinstance(p, str) and p.strip()]
+        raw_roots = settings.get("local_roots", [])
     except Exception:
-        return []
+        raw_roots = []
+    return [
+        Path(p)
+        for p in raw_roots
+        if isinstance(p, str) and p.strip() and _is_safe_local_root(p)
+    ]
 
 
 def _resolve_allowed_local_path(path: str) -> Path:
@@ -2012,14 +2072,22 @@ def post_reader_settings(
     _permission=Depends(require_permission(PERMISSION_SETTINGS_MANAGE)),
     _writes: None = Depends(require_writes),
 ) -> Dict[str, Any]:  # type: ignore[assignment]
-    payload = payload if isinstance(payload, dict) else {}
+    payload = dict(payload) if isinstance(payload, dict) else {}
 
     if "local_roots" in payload:
-        candidate_roots = payload.get("local_roots")
-        if isinstance(candidate_roots, list):
+        candidate_roots = payload.pop("local_roots")
+        if not isinstance(candidate_roots, list):
+            raise HTTPException(status_code=400, detail="local_root_invalid")
+        try:
             _reader_set_roots(candidate_roots)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
 
-    _reader_save(payload)
+    if payload:
+        try:
+            _reader_save(payload)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
     return {"ok": True, "settings": _reader_load()}
 
 

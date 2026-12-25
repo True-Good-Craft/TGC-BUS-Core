@@ -1,23 +1,12 @@
+# Copyright (C) 2025-2026 True Good Craft
 # SPDX-License-Identifier: AGPL-3.0-or-later
-# TGC BUS Core (Business Utility System Core)
-# Copyright (C) 2025 True Good Craft
-#
-# This file is part of TGC BUS Core.
-#
-# TGC BUS Core is free software: you can redistribute it and/or modify
-# it under the terms of the GNU Affero General Public License as
-# published by the Free Software Foundation, either version 3 of the
-# License, or (at your option) any later version.
-#
-# TGC BUS Core is distributed in the hope that it will be useful,
-# but WITHOUT ANY WARRANTY; without even the implied warranty of
-# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-# GNU Affero General Public License for more details.
-#
-# You should have received a copy of the GNU Affero General Public License
-# along with TGC BUS Core.  If not, see <https://www.gnu.org/licenses/>.
 
-import os, shutil
+from __future__ import annotations
+
+import ntpath
+import os
+import shutil
+from pathlib import Path
 from typing import Any, Dict, List
 
 try:
@@ -26,9 +15,10 @@ except Exception as _e:
     def send2trash(_path: str):
         raise RuntimeError("Send2Trash is not installed. Install with: python -m pip install Send2Trash==1.8.2") from _e
 
-from .model import Plan, ActionKind
+from .model import ActionKind, Plan
 from core.reader.ids import rid_to_path
-from core.settings.reader_state import get_allowed_local_roots
+from core.settings.reader_state import get_allowed_local_roots, is_safe_local_root
+from core.utils.pathsafe import PathSafetyError, resolve_path_under_roots
 
 
 def _ensure_parent(path: str):
@@ -63,29 +53,34 @@ def _delete(path: str):
         send2trash(path)
 
 
-def _hardlink(src: str, dst: str):
-    _ensure_parent(dst)
-    os.link(src, dst)
+def _validate_child_name(name: str) -> str:
+    cleaned = str(name or "").strip()
+    if (
+        not cleaned
+        or cleaned in {".", ".."}
+        or "\x00" in cleaned
+        or "/" in cleaned
+        or "\\" in cleaned
+        or ":" in cleaned
+        or bool(ntpath.splitdrive(cleaned)[0])
+    ):
+        raise ValueError("invalid_dst_name")
+    return cleaned
 
 
-def _under_roots(path: str, roots: List[str]) -> bool:
-    import os
-
-    abs_path = os.path.normcase(os.path.abspath(path))
-    path_drive = os.path.splitdrive(abs_path)[0].lower()
-    for root in roots or []:
-        abs_root = os.path.normcase(os.path.abspath(root))
-        root_drive = os.path.splitdrive(abs_root)[0].lower()
-        if path_drive and root_drive and path_drive != root_drive:
-            continue
-        if os.path.commonpath([abs_path, abs_root]) == abs_root:
-            return True
-    return False
+def _resolve_plan_path(raw_path: str | Path, allowed_roots: List[Path], label: str) -> str:
+    try:
+        resolved = resolve_path_under_roots(raw_path, allowed_roots)
+    except PathSafetyError as exc:
+        raise ValueError(f"out_of_scope: {label}") from exc
+    return str(resolved)
 
 
 def commit_local(plan: Plan) -> Dict[str, Any]:
     results: List[Dict[str, Any]] = []
-    roots = get_allowed_local_roots()
+    roots = [r for r in get_allowed_local_roots() if is_safe_local_root(r)]
+    allowed_root_paths = [Path(r) for r in roots]
+
     for a in plan.actions:
         try:
             src = a.meta.get("src_path")
@@ -97,15 +92,23 @@ def commit_local(plan: Plan) -> Dict[str, Any]:
             if getattr(a, "dst_parent_id", None):
                 parent = rid_to_path(a.dst_parent_id, roots)
 
-            if not dst and parent:
-                name = a.meta.get("dst_name") or a.dst_name
-                if parent and name:
-                    dst = os.path.join(parent, name)
+            if parent:
+                parent = _resolve_plan_path(parent, allowed_root_paths, "dst_parent")
 
-            if src and not _under_roots(src, roots):
-                raise ValueError("out_of_scope: src")
-            if dst and not _under_roots(dst, roots):
-                raise ValueError("out_of_scope: dst")
+            if not dst and parent:
+                raw_name = a.meta.get("dst_name") or a.dst_name
+                if raw_name:
+                    safe_name = _validate_child_name(str(raw_name))
+                    dst = _resolve_plan_path(Path(parent) / safe_name, allowed_root_paths, "dst")
+
+            if src:
+                if Path(src).is_symlink():
+                    # Check symlink target as well as link location stays confined.
+                    _resolve_plan_path(Path(src).resolve(strict=False), allowed_root_paths, "src")
+                src = _resolve_plan_path(src, allowed_root_paths, "src")
+            if dst:
+                dst = _resolve_plan_path(dst, allowed_root_paths, "dst")
+
             if a.kind == ActionKind.DELETE:
                 if not src:
                     raise ValueError("DELETE requires meta.src_path")
@@ -118,10 +121,6 @@ def commit_local(plan: Plan) -> Dict[str, Any]:
                 if not (src and dst):
                     raise ValueError("COPY requires src_path and dst_path/dst_*")
                 _copy(src, dst)
-            elif a.kind == ActionKind.HARDLINK:
-                if not (src and dst):
-                    raise ValueError("HARDLINK requires src_path and dst_path/dst_*")
-                _hardlink(src, dst)
             else:
                 raise ValueError(f"Unsupported action kind: {a.kind}")
             results.append({"action_id": a.id, "status": "ok"})

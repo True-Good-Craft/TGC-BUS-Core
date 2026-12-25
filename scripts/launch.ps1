@@ -1,3 +1,4 @@
+# Copyright (C) 2025-2026 True Good Craft
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # scripts/launch.ps1
 # Dev/smoke helper for the canonical FastAPI factory.
@@ -79,7 +80,7 @@ try {
   try {
     $missing = (git grep -L "SPDX-License-Identifier" -- "*.py" "*.ps1" "*.js" "*.ts" "*.css" "*.html" 2>$null | measure-object -line).Lines
     if ($missing -gt 0) {
-      Write-Warning "[license] $missing files missing SPDX headers. Run: python scripts/tools/add_license_headers.py"
+      Write-Warning "[license] $missing files missing SPDX headers. Run: python scripts/add_spdx_headers.py"
     }
   } catch {
     Write-Verbose "[license] git not available for SPDX check"
