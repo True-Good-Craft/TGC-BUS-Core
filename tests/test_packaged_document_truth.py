@@ -1,3 +1,4 @@
+# Copyright (C) 2025-2026 True Good Craft
 # SPDX-License-Identifier: AGPL-3.0-or-later
 from __future__ import annotations
 
@@ -12,7 +13,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 LEGAL_AND_OPERATIONAL_SOURCE_FILES = {
     "CODE_OF_CONDUCT.md",
     "COMMERCIAL-LICENSE.md",
-    "CONTRIBUTING.MD",
+    "CONTRIBUTING.md",
     "EULA.md",
     "LICENSE-AGPL-3.0.txt",
     "LICENSE.md",

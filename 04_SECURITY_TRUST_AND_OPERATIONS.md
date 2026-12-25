@@ -54,13 +54,13 @@ Core trust is not only about preventing compromise. It is also about preserving 
 | Conservative ready promotion | Canonical guarded staging step | `core/services/update_promote.py`, `core/runtime/update_cache.py` | Local update cache state | Manual stage writes version+sha keyed `verified_ready_versions` only when prior trust stages agree and the confined ZIP, version directory, and EXE still exist. |
 | Verified handoff on next start | Canonical | `launcher.py` | Native launcher startup | After DB ownership lock, launcher scans verified-ready records, chooses the newest SemVer version newer than the running `VERSION`, and applies launch policy (`ask`, `always_newest`, `current_only`) without overwriting the running EXE. |
 
-Manual update staging remains authenticated, write-gated, and user-triggered. This release does not introduce auto-install, startup auto-update, or silent background update behavior. BUS Core v1.4.3 includes the disclosed optional product telemetry client described in the SOT and privacy statement.
+Manual update staging remains authenticated, write-gated, and user-triggered. This release does not introduce auto-install, startup auto-update, or silent background update behavior. BUS Core v1.4.4 includes the disclosed optional product telemetry client described in the SOT and privacy statement.
 
 The schema-1.0 receiver/migration baseline was deployed and production-verified at Lighthouse 1.27.0 with migration 0015; Lighthouse's own SOT remains authority for its current deployed version. The corresponding client has disclosure, opt-out, strict payload construction, a bounded queue, trigger-driven delivery attempts, exact event acknowledgement, and fail-open behavior. A delayed record is not continuously scheduled and shutdown does not flush/join the daemon worker. Neither Lighthouse availability nor telemetry delivery may become a prerequisite for normal self-managed operation. Business content remains prohibited from telemetry payloads.
 
 ## Trust model
 
-The outermost application middleware validates Host before CORS and session handling in both auth modes. Only localhost and 127.0.0.1 are accepted. Keep host publishing restricted to loopback. A trusted Host header does not authenticate a caller.
+The outermost application middleware validates Host before CORS and session handling in both auth modes. Only localhost and 127.0.0.1 are accepted. Inside CORS and ahead of `session_guard`, browser `Origin` and `Sec-Fetch-Site` metadata are validated on state-changing methods and `GET /app/update/check` so cross-port localhost and cross-site pages cannot trigger mutations with ambient loopback cookies. The repository root is not statically mounted at `/brand`. Keep host publishing restricted to loopback. A trusted Host header does not authenticate a caller.
 
 ### Product trust requirements
 
@@ -152,7 +152,7 @@ Sensitive claimed-mode audit events now include owner setup, login success/failu
 | DB export | Canonical | `POST /app/db/export`, `core/utils/export.py` | Protected router + `require_writes`; password required | Produces encrypted `.db.gcm` file. |
 | DB import preview | Canonical | `POST /app/db/import/preview` | Protected router + `require_writes` | File path must stay under exports dir. |
 | DB import commit / restore | Canonical | `POST /app/db/import/commit`, `core/utils/export.py`, `core/backup/restore_commit.py` | Protected router + `require_writes` | Enters maintenance mode, stops indexer, swaps DB, archives journals, writes audit line. |
-| Start fresh shop | Canonical | `POST /app/system/start-fresh` | Explicit token + `require_writes` | Recreates prod DB and flips bus mode to prod. |
+| Start fresh shop | Canonical | `POST /app/system/start-fresh` | Explicit token + `require_writes` + claimed-owner password confirmation (`409` if omitted/invalid) | Snapshots existing non-empty prod DB before recreating prod DB and flipping bus mode to prod. |
 | Item writes | Canonical | `/app/items` `POST|PUT|DELETE` | Explicit token + `require_writes` + owner commit | Delete can archive instead of hard-delete. |
 | Vendor/contact writes | Canonical | `/app/vendors*`, `/app/contacts*` | Explicit token + write access + owner commit | Shared-table mutation surface. |
 | Recipe writes | Canonical | `/app/recipes*` mutations | Explicit token + `require_writes` + owner commit | Also appends journal entries. |
@@ -166,8 +166,8 @@ Sensitive claimed-mode audit events now include owner setup, login success/failu
 ### Path and subprocess boundaries
 
 - Sandbox transform subprocess execution is constrained to a fixed BUS Core-owned command (`sys.executable -m core.runtime.sandbox_runner`); dynamic transform fields are not allowed in argv.
-- Import preview/commit accepts only paths that resolve under `EXPORTS_DIR`; staged uploads are written under the same canonical exports root.
-- Local validate/open accepts only paths that resolve under configured `local_fs` roots; resolved safe paths are the only values passed to Explorer, `os.startfile`, or `xdg-open`.
+- Backup upload staging (`POST /app/db/import/upload`) validates the `BUSCDBK\0` encrypted container header and size limit in memory before writing `.db.gcm` files under `EXPORTS_DIR`. Import preview/commit accepts only paths that resolve under `EXPORTS_DIR`.
+- Configured `local_roots` reject filesystem roots, user home/ancestors, OS/startup trees, BUS Core runtime/AppData/repository directories, and sensitive dot-directories on both write and read. Local validate/open, organizer planning, and `plans/commit` resolve paths through `resolve_path_under_roots` (`HARDLINK` commit actions are disabled).
 - Plugin UI asset resolution is constrained to `PLUGIN_UI_BASES/<plugin>/ui` roots and must remain in-root after normalization.
 
 ## Adapters and integrations
@@ -218,7 +218,7 @@ Sensitive claimed-mode audit events now include owner setup, login success/failu
 - Canonical: scoped ledger, finance, config, update-stage, telemetry status/preference, and app-log routes carry the documented route-local dependencies, and sensitive business mutations carry current write gates. Exact update-check GET remains intentionally public.
 - Canonical: browser CORS is restricted to explicit loopback origins (`http://127.0.0.1:8765`, `http://localhost:8765`) with explicit methods/headers; wildcard CORS is not part of the default local-first runtime.
 - Canonical: `.github/workflows/security-audit.yml` provides repeatable Bandit and dependency-audit evidence. Bandit Medium/High findings block CI; hash-locked Linux/Windows runtime, test, and fuzz dependency audits are blocking.
-- Drifted: `core/services/capabilities/registry.py` injects a `license` block with `PolyForm-Noncommercial-1.0.0`, which conflicts with the repo-wide AGPL labeling elsewhere.
+- Canonical: `core/services/capabilities/registry.py` includes `AGPL-3.0-or-later` license metadata inside the signed manifest payload prior to HMAC calculation, matching the repository-wide `AGPL-3.0-or-later` license.
 - Canonical: legacy alternate `/session/token` surfaces (`app.py`, `tgc/http.py`) were removed; `core/api/http.py` is the only supported bootstrap route.
 - Canonical: `docker-compose.yml` publishes the BUS Core port to `127.0.0.1` by default so Docker mode follows the local-first loopback trust model; bare `8765:8765` publishing is reserved for explicitly documented unsafe/advanced LAN overrides.
 - Canonical: backup import/export paths enforce password-based decryption, exports-root path confinement, maintenance mode, and journal archiving during restore.

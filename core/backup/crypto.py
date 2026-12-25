@@ -1,3 +1,4 @@
+# Copyright (C) 2025-2026 True Good Craft
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Password-based encryption helpers for BUS Core backups."""
 
@@ -23,6 +24,7 @@ PBKDF2_ITERS = 600_000
 ARGON2_MEMORY_KIB = 65_536  # ~64 MiB
 ARGON2_TIME_COST = 3
 ARGON2_PARALLELISM = 2
+MAX_BACKUP_UPLOAD_BYTES = 512 * 1024 * 1024  # 512 MiB ceiling for staged uploads
 
 
 @dataclass(frozen=True)
@@ -89,6 +91,31 @@ def encrypt_bytes(password: str, plaintext: bytes, *, version: int = CONTAINER_V
     header = ContainerHeader(version=version, kdf_id=kdf_id, salt=salt, nonce=nonce)
     blob = MAGIC + bytes([version, kdf_id]) + salt + nonce + ciphertext + tag
     return blob, header
+
+
+def validate_container_header(blob: bytes) -> ContainerHeader:
+    min_len = len(MAGIC) + 1 + 1 + SALT_LEN + NONCE_LEN + TAG_LEN
+    if not isinstance(blob, (bytes, bytearray)) or len(blob) < min_len:
+        raise ValueError("bad_container")
+    if bytes(blob[: len(MAGIC)]) != MAGIC:
+        raise ValueError("bad_container")
+
+    version = blob[len(MAGIC)]
+    kdf_id = blob[len(MAGIC) + 1]
+    if version != CONTAINER_VERSION:
+        raise ValueError("incompatible_schema")
+    if kdf_id not in (KDF_ID_ARGON2ID, KDF_ID_PBKDF2):
+        raise ValueError("bad_container")
+
+    salt_start = len(MAGIC) + 2
+    salt_end = salt_start + SALT_LEN
+    nonce_end = salt_end + NONCE_LEN
+    return ContainerHeader(
+        version=version,
+        kdf_id=kdf_id,
+        salt=bytes(blob[salt_start:salt_end]),
+        nonce=bytes(blob[salt_end:nonce_end]),
+    )
 
 
 def decrypt_bytes(password: str, blob: bytes) -> Tuple[bytes, ContainerHeader]:

@@ -37,6 +37,8 @@ Record commands, results, skipped gates, and environmental blockers. Do not clai
 
 ## External actions
 
+New documentation files added under `docs/` should use lowercase `kebab-case.md` filenames (leave existing referenced filenames in place to preserve historical and test links).
+
 No contribution request implicitly authorizes a commit, push, PR, tag, build/sign, release-mirror dispatch, wiki publication, container publication, deployment, migration, or secret operation. These require explicit owner approval. A push to `main` publishes GHCR images, qualifying wiki-path changes publish the public wiki, and release-mirror dispatch uploads R2 content before later manifest signing/verification and stable-manifest overwrite. Release publication is not atomic; cleanup or reconciliation after partial failure requires separate approval.
 
 Completion reports must use the fields required by `AGENTS.md`.

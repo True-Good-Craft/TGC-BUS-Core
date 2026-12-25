@@ -1,3 +1,4 @@
+// Copyright (C) 2025-2026 True Good Craft
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { apiGet, apiPost, ensureToken } from '../api.js';
 import { mountAdmin } from './admin.js';
@@ -161,7 +162,7 @@ export async function settingsCard(el) {
 
   root.querySelector('[data-action="run-onboarding"]')?.addEventListener('click', () => {
     if (!isDemoMode) {
-      window.open('/brand/wiki/Getting-Started.md', '_blank', 'noopener,noreferrer');
+      window.open('https://github.com/True-Good-Craft/TGC-BUS-Core/wiki/Getting-Started', '_blank', 'noopener,noreferrer');
       return;
     }
     try {

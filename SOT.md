@@ -1,6 +1,6 @@
 # TGC BUS Core — Unified Source of Truth
 
-**Version:** v1.4.3 **Updated:** 2026-12-25 **Status:** Stable **Authority:** `core/version.py` is the version authority. If this document, code, tests, or operator documentation disagree, stop and report the drift; do not silently choose an authority or rewrite intent. Conformance requires an owner-approved synchronized change bundle.
+**Version:** v1.4.4 **Updated:** 2026-12-25 **Status:** Stable **Authority:** `core/version.py` is the version authority. If this document, code, tests, or operator documentation disagree, stop and report the drift; do not silently choose an authority or rewrite intent. Conformance requires an owner-approved synchronized change bundle.
 
 ---
 
@@ -29,7 +29,7 @@
 * BUS Core Self-Managed is free, open-source, local or self-hosted, customer-operated, portable, and requires no subscription.
 * TGC Managed BUS is an optional paid, manually provisioned service for isolated hosting, browser access, authentication, updates, backups, monitoring, recovery, and bounded support. Its canonical public intake is `https://buscore.ca/managed-bus-inquiry`.
 * Managed BUS is not represented as a generally available production service until a working intake and credible single-customer deployment baseline exist.
-* Absolute "no telemetry" claims are retired. BUS Core v1.4.3 includes the Lighthouse schema-1.0 client with first-run disclosure, a settings control, meaningful opt-out, strict payload construction, a 100-event local queue, at most three delivery attempts, and fail-open operation. Its audited HTTPS request identifies the application as `BUS-Core/<VERSION>` through `User-Agent`; this transport identity is not authentication, a user identifier, or payload tracking. Retry is trigger-driven rather than continuously scheduled, and shutdown does not flush or wait for the daemon delivery worker. An event or milestone is complete only after Lighthouse acknowledges its exact event ID; pending, acknowledged, rejected, dead-letter, last-success, status, and error-category delivery diagnostics remain local. Outbound events contain no persistent installation identifier. Allowed product evidence is limited to first launch, once-per-version release adoption, startup/manual update checks, successful update staging, reliability, and one-time successful use of major product areas. Module opens, active-day signals, returning-installation measures, sessions, engagement, retention, and cross-day profiles are prohibited. The schema-1.0 receiver/migration baseline was deployed and production-verified at Lighthouse 1.27.0 with migration 0015; Lighthouse's own SOT is authority for its current deployed version, and any BUS Core tag or public release remains owner-controlled.
+* Absolute "no telemetry" claims are retired. BUS Core v1.4.4 includes the Lighthouse schema-1.0 client with first-run disclosure, a settings control, meaningful opt-out, strict payload construction, a 100-event local queue, at most three delivery attempts, and fail-open operation. Its audited HTTPS request identifies the application as `BUS-Core/<VERSION>` through `User-Agent`; this transport identity is not authentication, a user identifier, or payload tracking. Retry is trigger-driven rather than continuously scheduled, and shutdown does not flush or wait for the daemon delivery worker. An event or milestone is complete only after Lighthouse acknowledges its exact event ID; pending, acknowledged, rejected, dead-letter, last-success, status, and error-category delivery diagnostics remain local. Outbound events contain no persistent installation identifier. Allowed product evidence is limited to first launch, once-per-version release adoption, startup/manual update checks, successful update staging, reliability, and one-time successful use of major product areas. Module opens, active-day signals, returning-installation measures, sessions, engagement, retention, and cross-day profiles are prohibited. The schema-1.0 receiver/migration baseline was deployed and production-verified at Lighthouse 1.27.0 with migration 0015; Lighthouse's own SOT is authority for its current deployed version, and any BUS Core tag or public release remains owner-controlled.
 * Business content, including customer, supplier, employee, item, recipe, invoice, quantity, financial, document, raw database, filepath, and machine-fingerprint data, MUST NOT enter product telemetry.
 
 
@@ -106,7 +106,7 @@
 
 * The UI may hide or reveal navigation and Security controls based on the current user's permissions, but backend route-local permission checks remain the authority. UI state must not store passwords, recovery codes, session tokens, or permission authority in `localStorage`.
 
-* Current hardening posture also treats sandbox command construction, admin preview DOM rendering, and import/local path resolution as boundary-sensitive surfaces: sandbox subprocess argv must remain BUS Core-owned and fixed, untrusted preview metadata must render as text, and user-influenced filesystem paths must resolve under explicit allowed roots before use.
+* Current hardening posture also treats sandbox command construction, admin preview DOM rendering, and import/local path resolution as boundary-sensitive surfaces: sandbox subprocess argv must remain BUS Core-owned and fixed, untrusted preview metadata must render as text, backup uploads must validate the `BUSCDBK\0` encrypted container header in memory before staging to `EXPORTS_DIR`, `local_roots` must validate native components and resolved destinations, exclude OS/startup/runtime/repository/dot-config directories, and plan/import/local filesystem paths must resolve through `resolve_path_under_roots` before use (`HARDLINK` plan actions remain disabled).
 
 * `scripts/validate_change_trace.py` is the hard traceability guard: if code/control surfaces change, both `CHANGELOG.md` and `core/version.py` MUST be in the same diff, and `INTERNAL_VERSION` MUST be bumped for meaningful repo changes.
 
@@ -581,6 +581,8 @@
 ## 9. Security & Diagnostics
 
 * **HTTP Host authority:** Before CORS and session handling, accept only `localhost` and `127.0.0.1` as request hostnames, independent of port, account state, and development mode. Reject other hostnames with HTTP 400 without issuing cookies or redirecting. This does not replace loopback binding or authentication.
+* **Browser Origin and Fetch-Metadata guard:** Ahead of `session_guard`, state-changing methods (`POST`, `PUT`, `PATCH`, `DELETE`) and `GET /app/update/check` reject browser requests whose `Origin` does not match the exact target `scheme://host:port` (including cross-port localhost origins and `Origin: null`) or whose `Sec-Fetch-Site` is not `same-origin` or `none`, returning HTTP 403 (`origin_not_allowed`). Headerless non-browser local clients remain supported. The repository root MUST NOT be statically mounted at `/brand`.
+* **Start-fresh reset protection:** `POST /app/system/start-fresh` snapshots any existing non-empty production SQLite database before reset and returns HTTP 409 (`owner_confirmation_required`) when `prod.db` has claimed users unless verified with an enabled owner password. Snapshots are unencrypted, stored in `backups/` beside the database, and never removed automatically. A failed snapshot aborts the reset before any database file is deleted.
 * **Session Authority:** `GET /session/token` is unclaimed-mode compatibility: while zero auth users exist it returns the current token and sets `bus_session`. Once claimed, it returns `login_required`; protected routes require a valid DB-backed `bus_auth_session`. Exact public exceptions, including `GET /app/update/check`, bypass the global session requirement.
 
 * **Validator Authority:** `core.api.http` (`session_guard`, `validate_session_token`, `require_token_ctx`) is the canonical protected-route validator. `tgc.security.require_token_ctx` is a compatibility wrapper and must delegate to the canonical path.
@@ -596,7 +598,7 @@
 
 
 * 
-**Telemetry boundary:** Business analytics remain local to the SQLite DB. BUS Core v1.4.3's optional product client is authorized to emit only Lighthouse-allowlisted first-launch, release/update, first-success, and reliability event names with the exact schema-1.0 common context. It emits no persistent installation identifier, module opens, active-day signals, sessions, engagement, retention, or cross-day profile. It is disclosed, controllable, meaningfully optional, bounded, non-blocking, and prohibited from accepting business content. The schema-1.0 receiver/migration baseline was deployed and production-verified at Lighthouse 1.27.0 with migration 0015; Lighthouse's own SOT remains authority for its current deployed version, and this BUS Core client release remains owner-controlled.
+**Telemetry boundary:** Business analytics remain local to the SQLite DB. BUS Core v1.4.4's optional product client is authorized to emit only Lighthouse-allowlisted first-launch, release/update, first-success, and reliability event names with the exact schema-1.0 common context. It emits no persistent installation identifier, module opens, active-day signals, sessions, engagement, retention, or cross-day profile. It is disclosed, controllable, meaningfully optional, bounded, non-blocking, and prohibited from accepting business content. The schema-1.0 receiver/migration baseline was deployed and production-verified at Lighthouse 1.27.0 with migration 0015; Lighthouse's own SOT remains authority for its current deployed version, and this BUS Core client release remains owner-controlled.
 
 ### Analytics Operations Contract
 
@@ -865,9 +867,7 @@ POST   /app/manufacture => PRESENT
 
 ### Legacy/Removal Truth
 
-* Removed dead modules: `core/ui/js/cards/dev.js`, `core/ui/js/cards/fixkit.js`, `core/ui/js/cards/home_donuts.js`, `core/ui/js/cards/organizer.js`, `core/ui/js/cards/tasks.js`, `core/ui/js/cards/writes.js`.
-
-* Deferred quarantine/legacy candidates still unresolved: `core/ui/js/cards/tools.js`, `core/ui/js/cards/backup.js`.
+* Removed dead modules: `core/ui/js/cards/dev.js`, `core/ui/js/cards/fixkit.js`, `core/ui/js/cards/home_donuts.js`, `core/ui/js/cards/organizer.js`, `core/ui/js/cards/tasks.js`, `core/ui/js/cards/tools.js`, `core/ui/js/cards/writes.js`.
 
 ### Contract-to-Form Parity Truth (Completed Modules)
 

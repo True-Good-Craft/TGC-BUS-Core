@@ -1,6 +1,6 @@
 # UI Contract Audit Report
 
-- Timestamp (UTC): 2026-07-13T00:23:58Z
+- Timestamp (UTC): 2026-12-25T16:58:34Z
 - Repo: D:\# Dev Test\TGC-BUS-Core
 - Search tool: rg
 - Overall status: **PASS**
@@ -64,7 +64,7 @@ No matches.
 PASS - all matches contained in core/ui/js/api/canonical.js or the documented core/ui/js/token.js compatibility wrapper
 
 ```text
-core/ui/js/api/canonical.js:42:  return apiPost('/app/stock/in', payload);
+core/ui/js/api/canonical.js:43:  return apiPost('/app/stock/in', payload);
 ```
 
 ### ["\']/app/stock/out["\'] (2 matches)
@@ -72,7 +72,7 @@ core/ui/js/api/canonical.js:42:  return apiPost('/app/stock/in', payload);
 PASS - all matches contained in core/ui/js/api/canonical.js or the documented core/ui/js/token.js compatibility wrapper
 
 ```text
-core/ui/js/api/canonical.js:61:  return apiPost('/app/stock/out', payload);
+core/ui/js/api/canonical.js:62:  return apiPost('/app/stock/out', payload);
 core/ui/js/token.js:32:      const targets = ['/app/purchase', '/app/adjust', '/app/consume', '/app/stock/out'];
 ```
 
@@ -81,7 +81,7 @@ core/ui/js/token.js:32:      const targets = ['/app/purchase', '/app/adjust', '/
 PASS - all matches contained in core/ui/js/api/canonical.js or the documented core/ui/js/token.js compatibility wrapper
 
 ```text
-core/ui/js/api/canonical.js:88:  return apiPost('/app/purchase', payload);
+core/ui/js/api/canonical.js:89:  return apiPost('/app/purchase', payload);
 core/ui/js/token.js:32:      const targets = ['/app/purchase', '/app/adjust', '/app/consume', '/app/stock/out'];
 ```
 
@@ -90,7 +90,7 @@ core/ui/js/token.js:32:      const targets = ['/app/purchase', '/app/adjust', '/
 PASS - all matches contained in core/ui/js/api/canonical.js or the documented core/ui/js/token.js compatibility wrapper
 
 ```text
-core/ui/js/api/canonical.js:98:  return apiGet(qs ? `/app/ledger/history?${qs}` : '/app/ledger/history');
+core/ui/js/api/canonical.js:99:  return apiGet(qs ? `/app/ledger/history?${qs}` : '/app/ledger/history');
 ```
 
 ### ["\']/app/manufacture["\'] (2 matches)
@@ -98,8 +98,8 @@ core/ui/js/api/canonical.js:98:  return apiGet(qs ? `/app/ledger/history?${qs}` 
 PASS - all matches contained in core/ui/js/api/canonical.js or the documented core/ui/js/token.js compatibility wrapper
 
 ```text
-core/ui/js/api/canonical.js:111:  return apiPost('/app/manufacture', payload);
-core/ui/js/api/canonical.js:134:  return apiPost('/app/manufacture', payload);
+core/ui/js/api/canonical.js:112:  return apiPost('/app/manufacture', payload);
+core/ui/js/api/canonical.js:135:  return apiPost('/app/manufacture', payload);
 ```
 
 ## Auth endpoint containment check
@@ -109,7 +109,7 @@ core/ui/js/api/canonical.js:134:  return apiPost('/app/manufacture', payload);
 PASS - all matches contained in core/ui/js/auth.js
 
 ```text
-core/ui/js/auth.js:40:  return authRequest('/auth/state');
+core/ui/js/auth.js:41:  return authRequest('/auth/state');
 ```
 
 ### /auth/setup-owner (1 matches)
@@ -117,7 +117,7 @@ core/ui/js/auth.js:40:  return authRequest('/auth/state');
 PASS - all matches contained in core/ui/js/auth.js
 
 ```text
-core/ui/js/auth.js:44:  return authRequest('/auth/setup-owner', 'POST', payload);
+core/ui/js/auth.js:45:  return authRequest('/auth/setup-owner', 'POST', payload);
 ```
 
 ### /auth/login (1 matches)
@@ -125,7 +125,7 @@ core/ui/js/auth.js:44:  return authRequest('/auth/setup-owner', 'POST', payload)
 PASS - all matches contained in core/ui/js/auth.js
 
 ```text
-core/ui/js/auth.js:48:  return authRequest('/auth/login', 'POST', payload);
+core/ui/js/auth.js:49:  return authRequest('/auth/login', 'POST', payload);
 ```
 
 ### /auth/logout (1 matches)
@@ -133,7 +133,7 @@ core/ui/js/auth.js:48:  return authRequest('/auth/login', 'POST', payload);
 PASS - all matches contained in core/ui/js/auth.js
 
 ```text
-core/ui/js/auth.js:60:  return authRequest('/auth/logout', 'POST', {});
+core/ui/js/auth.js:61:  return authRequest('/auth/logout', 'POST', {});
 ```
 
 ### /auth/me (1 matches)
@@ -141,7 +141,7 @@ core/ui/js/auth.js:60:  return authRequest('/auth/logout', 'POST', {});
 PASS - all matches contained in core/ui/js/auth.js
 
 ```text
-core/ui/js/auth.js:64:  return authRequest('/auth/me');
+core/ui/js/auth.js:65:  return authRequest('/auth/me');
 ```
 
 ## Summary

@@ -2,6 +2,30 @@
 
 ## [Unreleased]
 
+## [1.4.4] - 2026-12-25
+
+### Release preparation
+- Internal revision 1.4.4.1 validates native folder components and resolved link destinations. Backup uploads return only defined response fields and public error codes.
+- Promoted public `VERSION` from `1.4.3` to `1.4.4` and set `INTERNAL_VERSION` to `1.4.4.0`. Synchronized the Windows version resource, package metadata, SOT, documentation and UI cache keys.
+- Replaced the Start Fresh browser prompt with a masked password dialog, and made a rejected owner password report itself as incorrect.
+- Logged a warning when a saved `local_roots` entry is ignored because it is no longer allowed.
+- Added `.gitattributes` text normalization, corrected the SPDX hint in `scripts/launch.ps1`, and removed stale references to deleted files.
+- See [release notes](docs/releases/v1.4.4.md) for upgrade guidance.
+
+### Security hardening (1.4.3.1)
+- Added browser `Origin` and `Sec-Fetch-Site` validation ahead of `session_guard` on state-changing HTTP methods (`POST`, `PUT`, `PATCH`, `DELETE`) and `GET /app/update/check`, rejecting cross-port localhost and cross-site browser requests with HTTP 403 while preserving pre-login same-origin startup update checks and local CLI requests.
+- Removed the unauthenticated `/brand` static mount of the repository root, served `/favicon.ico` from bundled `core/ui/Logo.ico`, and updated in-app Help, Changelog, and Getting Started links to canonical GitHub repository and wiki URLs.
+- Enforced in-memory `BUSCDBK\0` encrypted container header validation and a 512 MiB ceiling in `stage_uploaded_backup()` before writing to `EXPORTS_DIR`, normalizing staged filenames to `.db.gcm`.
+- Enforced a fail-closed `local_roots` denylist across `core/settings/reader_state.py` and `/settings/reader`, replaced lexical path checks in `core/plans/commit.py` with `resolve_path_under_roots()`, and rejected `HARDLINK` plan commit actions.
+- Hardened `POST /app/system/start-fresh` to create a timestamped SQLite backup snapshot before resetting an existing production database and to fail closed with HTTP 409 (`owner_confirmation_required`) when the target production database has claimed users unless confirmed with an enabled owner password.
+
+### Licensing consolidation and repository hygiene (1.4.3.1)
+- Consolidated repository licensing on `AGPL-3.0-or-later` under `True Good Craft`: moved the root license text to `LICENSE.txt`, restored verbatim FSF AGPLv3 text in `license/LICENSE.md`, removed conflicting PolyForm (`core/LICENSE`, `core/NOTICE`, `core/__init__.py`) and Apache-2.0 (`plugins/*/LICENSE`) notices, and updated `license/COMMERCIAL-LICENSE.md` to clarify free commercial use under AGPLv3 alongside optional custom commercial licensing.
+- Moved capability manifest `"license"` metadata (`AGPL-3.0-or-later`) inside `CapabilityRegistry._manifest_dict()` prior to HMAC signing so emitted manifests pass `validate_signature()`.
+- Expanded `license/THIRD_PARTY_LICENSES.md` across the locked Linux and Windows dependency graphs, removed broken `scripts/tools/add_license_headers.py`, updated `scripts/add_spdx_headers.py` and `scripts/check_spdx_headers.py`, and synchronized two-line `True Good Craft` + `AGPL-3.0-or-later` headers across first-party code files.
+- Renamed `license/CONTRIBUTING.MD` to `license/CONTRIBUTING.md` without conflicting DCO rules, standardized `.github/agents/*.agent.md` filenames, updated `core/brand.py` and `pyproject.toml` (`tgc-bus-core`), added `.editorconfig`, removed duplicate root `COMMERCIAL-LICENSE.md` and `TRADEMARKS.md`, and retired unused legacy files (`core/branding_check.py`, `core/ui/js/cards/tools.js`, `core/ui/js/utils/parser.js`, `migrations/*.sql`, `docs/zero-license-core.md`, `docs/legacy/`, and `reports/release_agent_handoff_pr478.md`).
+- Bumped `INTERNAL_VERSION` from `1.4.3.0` to `1.4.3.1`; public `VERSION` remains `1.4.3`.
+
 ## [1.4.3] - 2026-12-25
 
 ### Release preparation

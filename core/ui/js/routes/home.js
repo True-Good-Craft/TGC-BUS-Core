@@ -1,4 +1,5 @@
-/* SPDX-License-Identifier: AGPL-3.0-or-later */
+// Copyright (C) 2025-2026 True Good Craft
+// SPDX-License-Identifier: AGPL-3.0-or-later
 /* core/ui/js/routes/home.js */
 import { registerRoute } from "../router.js";
 import { rawFetch } from "../api.js";
