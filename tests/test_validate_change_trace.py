@@ -8,6 +8,7 @@ Every Git command and validator run here is confined to a repository created und
 from __future__ import annotations
 
 import os
+import re
 import shutil
 import stat
 import subprocess
@@ -15,6 +16,17 @@ import sys
 from pathlib import Path
 
 import pytest
+
+from tests.test_validate_change_trace_pins import (
+    BUILD,
+    CHECKOUT,
+    MAJOR_CHECKOUT,
+    NEW_CHECKOUT,
+    SHA_C,
+    WORKFLOW,
+    swap,
+    with_pin,
+)
 
 pytestmark = pytest.mark.integration
 
@@ -452,3 +464,276 @@ def test_clean_tree_passes_without_a_historical_comparison(repo):
     assert "No code/control-surface changes" in repo.passes()
     assert "No code/control-surface changes" in repo.passes("--base-ref", "HEAD")
     repo.passes(script=FORMAT)
+
+
+# --- Pin-only exception ----------------------------------------------------
+
+REPO_ROOT = SCRIPT_DIR.parent
+CI = ".github/workflows/ci.yml"
+GUARD = ".github/workflows/governance-guard.yml"
+PYPROJECT = "pyproject.toml"
+PINNED = {CI: WORKFLOW, GUARD: WORKFLOW, PYPROJECT: BUILD}
+PASSED = "pin-only update of"
+MODES = pytest.mark.parametrize("committed", [False, True], ids=["local", "base-ref"])
+
+
+def seed(repo: Repo, files: dict[str, str] = PINNED) -> None:
+    for path, text in files.items():
+        repo.write(path, text)
+    repo.base = repo.commit("pinned baseline")
+
+
+def compare(repo: Repo, committed: bool) -> tuple[str, ...]:
+    if not committed:
+        return ()
+    repo.commit("candidate")
+    return ("--base-ref", repo.base)
+
+
+def assert_exempt(repo: Repo, committed: bool) -> str:
+    output = repo.passes(*compare(repo, committed))
+    assert PASSED in output, output
+    return output
+
+
+def assert_governed(repo: Repo, committed: bool) -> None:
+    """The change fails without a trace and passes with the normal one."""
+    args = compare(repo, committed)
+    output = repo.fails("must be greater than", *args)
+    assert "CHANGELOG.md must be updated" in output, output
+    repo.write("CHANGELOG.md", "# Changelog\n- entry\n")
+    repo.bump("1.4.4.14")
+    args = compare(repo, committed)
+    output = repo.passes(*args)
+    assert PASSED not in output and "1.4.4.13 to 1.4.4.14" in output, output
+
+
+@MODES
+@pytest.mark.parametrize(
+    "path, old, new",
+    [
+        (CI, CHECKOUT, NEW_CHECKOUT),
+        (GUARD, CHECKOUT, NEW_CHECKOUT),
+        (PYPROJECT, "setuptools==84.1.0", "setuptools==84.2.1"),
+    ],
+    ids=["dash-uses", "guard", "setuptools"],
+)
+def test_pin_only_update_needs_no_trace(repo, committed, path, old, new):
+    seed(repo)
+    repo.write(path, swap(PINNED[path], old, new))
+    assert path in assert_exempt(repo, committed)
+
+
+@MODES
+def test_pins_in_all_three_files_together_are_exempt(repo, committed):
+    seed(repo)
+    repo.write(CI, swap(WORKFLOW, CHECKOUT, NEW_CHECKOUT))
+    repo.write(GUARD, swap(WORKFLOW, CHECKOUT, NEW_CHECKOUT))
+    repo.write(PYPROJECT, swap(BUILD, "setuptools==84.1.0", "setuptools==84.2.0"))
+    assert_exempt(repo, committed)
+
+
+def test_successive_pin_commits_compare_only_the_endpoints(repo):
+    seed(repo)
+    repo.write(CI, swap(WORKFLOW, CHECKOUT, NEW_CHECKOUT))
+    repo.commit("first")
+    repo.write(CI, swap(WORKFLOW, CHECKOUT, f"actions/checkout@{SHA_C} # v7.2.0"))
+    assert_exempt(repo, committed=True)
+
+
+def test_crlf_checkout_of_an_lf_blob_is_still_pin_only(repo):
+    seed(repo)
+    repo.write(CI, swap(WORKFLOW, CHECKOUT, NEW_CHECKOUT).replace("\n", "\r\n"))
+    assert_exempt(repo, committed=False)
+
+
+def test_committed_line_ending_change_is_governed(repo):
+    seed(repo)
+    repo.write(CI, swap(WORKFLOW, CHECKOUT, NEW_CHECKOUT).replace("\n", "\r\n"))
+    assert_governed(repo, committed=True)
+
+
+# One rejected edit per route from Git to the text checks. The full text matrices are
+# unit tests in test_validate_change_trace_pins.py.
+REJECTED_EDITS = {
+    "workflow-pin": {CI: with_pin(new=MAJOR_CHECKOUT)},
+    "workflow-other-line": {CI: swap(with_pin(), "contents: read", "contents: write")},
+    "pyproject-pin": {PYPROJECT: swap(BUILD, "setuptools==84.1.0", "setuptools==85.0.0")},
+    # The bad file sorts between two good ones, so every file has to be checked.
+    "one-of-three-files": {
+        CI: with_pin(),
+        GUARD: with_pin(new=MAJOR_CHECKOUT),
+        PYPROJECT: swap(BUILD, "setuptools==84.1.0", "setuptools==84.2.0"),
+    },
+}
+
+
+@MODES
+@pytest.mark.parametrize("edits", REJECTED_EDITS.values(), ids=REJECTED_EDITS.keys())
+def test_rejected_pin_text_is_governed(repo, committed, edits):
+    seed(repo)
+    for path, text in edits.items():
+        repo.write(path, text)
+    assert_governed(repo, committed)
+
+
+@MODES
+def test_unprintable_text_beside_a_pin_is_governed(repo, committed):
+    """A tab is refused on the Git path, before the text checks see the file."""
+    template = "jobs:\n  a:\n    steps:\n      - run: echo\t1\n      - uses: {pin}\n"
+    seed(repo, {CI: template.format(pin=CHECKOUT)})
+    repo.write(CI, template.format(pin=NEW_CHECKOUT))
+    assert_governed(repo, committed)
+
+
+@MODES
+@pytest.mark.parametrize(
+    "path",
+    [
+        ".github/workflows/publish-image.yml",
+        ".github/workflows/release-mirror.yml",
+        ".github/workflows/publish-wiki.yml",
+        ".github/workflows/scorecard.yml",
+        ".github/workflows/security-audit.yml",
+        ".github/workflows/CI-copy.yml",
+    ],
+)
+def test_pin_in_an_unlisted_workflow_is_governed(repo, committed, path):
+    seed(repo, {path: WORKFLOW})
+    repo.write(path, with_pin())
+    assert_governed(repo, committed)
+
+
+@MODES
+@pytest.mark.parametrize(
+    "extra",
+    ["core/app.py", "README.md", "docs/guide.md", "requirements.txt", "Dockerfile",
+     "CHANGELOG.md", "tools/pyproject.toml", ".github/workflows/scorecard.yml"],
+)
+def test_pin_mixed_with_another_modified_path_is_governed(repo, committed, extra):
+    baseline = {**PINNED, "tools/pyproject.toml": BUILD}
+    if extra not in ("core/app.py", "tools/pyproject.toml"):
+        baseline[extra] = "before\n"
+    seed(repo, baseline)
+    repo.write(CI, with_pin())
+    repo.write(extra, "after\n")
+    args = compare(repo, committed)
+    repo.fails("must be greater than", *args)
+    repo.write("CHANGELOG.md", "# Changelog\n- entry\n")
+    repo.bump("1.4.4.14")
+    assert PASSED not in repo.passes(*compare(repo, committed))
+
+
+@MODES
+@pytest.mark.parametrize("operation", ["added", "deleted", "renamed", "mode"])
+def test_non_in_place_change_to_an_eligible_path_is_governed(repo, committed, operation):
+    seed(repo, {PYPROJECT: BUILD} if operation == "added" else PINNED)
+    target = repo.root / CI
+    if operation == "added":
+        repo.write(CI, WORKFLOW)
+        repo.write(PYPROJECT, swap(BUILD, "84.1.0", "84.2.0"))
+    elif operation == "deleted":
+        target.unlink()
+    elif operation == "renamed":
+        repo.git("mv", CI, ".github/workflows/ci2.yml")
+    else:
+        repo.write(CI, with_pin())
+        repo.git("config", "core.filemode", "false")
+        repo.git("add", CI)
+        repo.git("update-index", "--chmod=+x", CI)
+        if not committed and os.name != "nt":
+            target.chmod(0o755)
+            repo.git("config", "core.filemode", "true")
+    if committed:
+        # Not "add -A": it would undo the index-only mode change on Windows.
+        if operation != "mode":
+            repo.git("add", "-A")
+        repo.git("commit", "-q", "-m", "candidate")
+        repo.fails("must be greater than", "--base-ref", repo.base)
+    else:
+        repo.fails("must be greater than")
+
+
+@pytest.mark.parametrize("path", [".github/workflows/new.yml", "notes.txt"])
+def test_untracked_file_beside_a_pin_is_governed(repo, path):
+    seed(repo)
+    repo.write(CI, with_pin())
+    repo.write(path, "name: x\n")
+    assert_governed(repo, committed=False)
+
+
+@MODES
+def test_non_utf8_pin_file_is_governed(repo, committed):
+    seed(repo)
+    (repo.root / CI).write_bytes(with_pin().encode("utf-8") + b"# \xff\n")
+    assert_governed(repo, committed)
+
+
+@MODES
+def test_pin_file_that_was_already_non_utf8_is_governed(repo, committed):
+    """The bad byte is on both sides, so only strict decoding can refuse the file."""
+    undecodable = b"# \xff\n"
+    seed(repo)
+    (repo.root / CI).write_bytes(WORKFLOW.encode("utf-8") + undecodable)
+    repo.base = repo.commit("baseline with an undecodable comment")
+    (repo.root / CI).write_bytes(with_pin().encode("utf-8") + undecodable)
+    assert_governed(repo, committed)
+
+
+def test_author_identity_does_not_exempt_a_change(repo):
+    seed(repo)
+    repo.write(CI, with_pin(new=MAJOR_CHECKOUT))
+    repo.git("add", "-A")
+    bot = "dependabot[bot] <49699333+dependabot[bot]@users.noreply.github.com>"
+    repo.git("commit", "-q", "-m", "ci: bump actions/checkout", "--author", bot)
+    repo.fails("must be greater than", "--base-ref", repo.base)
+
+
+@pytest.mark.parametrize(
+    "source, message",
+    [
+        ('VERSION = "1.4.4"\nINTERNAL_VERSION = "1.4.4"\n', "must be X.Y.Z.R"),
+        (version_py("1.4.5.0"), "must be 1.4.4.R"),
+    ],
+    ids=["malformed", "wrong-prefix"],
+)
+def test_pin_only_update_keeps_the_version_file_checks(repo, source, message):
+    repo.write("core/version.py", source)
+    seed(repo)
+    repo.write(CI, with_pin())
+    output = repo.fails(message)
+    assert "CHANGELOG.md must be updated" not in output
+
+
+def bump_pins(text: str) -> str:
+    """Advance the last component of every pin, as a patch release would."""
+
+    def step(match: re.Match[str]) -> str:
+        parts = match["version"].split(".")
+        parts[-1] = str(int(parts[-1]) + 1)
+        sha = ("1" if match["sha"][0] != "1" else "2") + match["sha"][1:]
+        return f"@{sha} # v{'.'.join(parts)}"
+
+    return re.sub(r"@(?P<sha>[0-9a-f]{40}) # v(?P<version>[0-9.]+)", step, text)
+
+
+@MODES
+def test_the_repository_pin_files_are_readable_by_the_exception(repo, committed):
+    """Copies of the real files, so a layout the guard cannot read shows up here."""
+    files = {
+        path: (REPO_ROOT / path).read_text(encoding="utf-8") for path in (CI, GUARD, PYPROJECT)
+    }
+    seed(repo, files)
+    for path in (CI, GUARD):
+        changed = bump_pins(files[path])
+        assert changed != files[path]
+        repo.write(path, changed)
+    repo.write(
+        PYPROJECT,
+        re.sub(
+            r"setuptools==(\d+)\.(\d+)",
+            lambda match: f"setuptools=={match[1]}.{int(match[2]) + 1}",
+            files[PYPROJECT],
+        ),
+    )
+    assert_exempt(repo, committed)

@@ -91,6 +91,8 @@ For every meaningful repository change:
 - keep affected operator and contract documents synchronized;
 - keep public `VERSION` unchanged unless the owner explicitly approves a release-version change.
 
+The one exception to the changelog and internal-revision items above is the pin-only update defined in SOT §3. SOT §3 alone decides what qualifies. Every other requirement still applies.
+
 Code behavior changes must include code, tests, SOT, changelog, internal version, and affected contracts in one coherent bundle. Documentation must describe implemented reality, not future behavior.
 
 Use rollback-safe local patches. Do not delete or overwrite owner work. Do not edit `TGC-COMPLIANCE.md` or `wiki/` as part of ordinary local documentation work.

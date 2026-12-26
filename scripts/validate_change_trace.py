@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import re
 import subprocess
 import sys
 from pathlib import Path, PurePosixPath
@@ -27,6 +28,28 @@ DOC_ONLY_ROOTS = {"docs", "license"}
 CONTROL_EXTENSIONS = {".py", ".ps1", ".yml", ".yaml", ".toml", ".spec", ".js", ".html", ".css"}
 CONTROL_PREFIXES = ("core/", "scripts/", ".github/workflows/")
 VERSION_PATH = "core/version.py"
+
+# Pin-only exception (SOT.md section 3). Both lists are closed.
+PIN_WORKFLOWS = {".github/workflows/ci.yml", ".github/workflows/governance-guard.yml"}
+PIN_PYPROJECT = "pyproject.toml"
+USES_PIN_RE = re.compile(
+    r"(?P<prefix> *(?:- )?uses: )"
+    r"(?P<action>[A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)+)"
+    r"@(?P<sha>[0-9a-f]{40})"
+    r"(?P<gap> +# )"
+    r"v(?P<version>[0-9]+(?:\.[0-9]+){0,2})"
+)
+BUILD_PIN_RE = re.compile(r'"([A-Za-z0-9][A-Za-z0-9._-]*)==([0-9]+(?:\.[0-9]+)*)"')
+# The only YAML accepted when locating step pins. Anything else is ambiguous.
+YAML_LINE_RE = re.compile(r"(?P<indent> *)(?P<dash>- )?(?P<body>\S.*)")
+YAML_KEY_RE = re.compile(r"(?P<key>[A-Za-z0-9_.-]+):(?: +(?P<value>.*))?")
+YAML_QUOTED = r""""(?:[^"\\]|\\.)*"|'(?:[^']|'')*'"""
+YAML_FLOW_ITEM = rf"(?:{YAML_QUOTED}|[A-Za-z0-9_./*-]+)"
+YAML_BLOCK_RE = re.compile(r"[|>][+-]?(?: +#.*)?")
+YAML_VALUE_RE = re.compile(
+    rf"(?:(?:{YAML_QUOTED}|\{{\}}|\[ *(?:{YAML_FLOW_ITEM}(?: *, *{YAML_FLOW_ITEM})* *)?\])(?: +#.*)?"
+    r"""|[^\s"'\[\]{}|>&*!%@`#,?:-].*)"""
+)
 
 
 def git(*args: str) -> subprocess.CompletedProcess[bytes]:
@@ -109,9 +132,172 @@ def parse_revision(source: str) -> tuple[str, tuple[int, ...]]:
     return value, tuple(int(part) for part in value.split("."))
 
 
-def check_revision(merge_base: str | None) -> tuple[list[str], str]:
+def step_pin_lines(lines: list[str]) -> set[int] | None:
+    """Return the indexes of ``uses:`` lines that belong to a job step.
+
+    Returns None when any line falls outside the small YAML subset read here, such as
+    a string or flow collection continued onto another line, an anchor or a tab.
+    """
+    found: set[int] = set()
+    stack: list[tuple[int, str, bool]] = []  # column, key or "-", has an inline value
+    block_column: int | None = None
+    for index, line in enumerate(lines):
+        indent = len(line) - len(line.lstrip(" "))
+        if block_column is not None:
+            if not line.strip() or indent > block_column:
+                continue
+            block_column = None
+        if not line.strip() or line.lstrip().startswith("#"):
+            continue
+        match = YAML_LINE_RE.fullmatch(line.rstrip(" "))
+        if not match:
+            return None
+        dash, body = match["dash"], match["body"]
+        while stack and (
+            stack[-1][0] > indent
+            or (stack[-1][0] == indent and (not dash or stack[-1][1] == "-"))
+        ):
+            stack.pop()
+        if stack and stack[-1][2]:
+            return None
+        column = indent
+        if dash:
+            stack.append((indent, "-", False))
+            column += len(dash)
+        entry = YAML_KEY_RE.fullmatch(body)
+        if not entry:
+            if not dash or not YAML_VALUE_RE.fullmatch(body):
+                return None
+            stack[-1] = (indent, "-", True)
+            continue
+        value = entry["value"] or ""
+        if value.startswith("#"):
+            value = ""
+        if YAML_BLOCK_RE.fullmatch(value):
+            block_column = column
+        elif value and not YAML_VALUE_RE.fullmatch(value):
+            return None
+        stack.append((column, entry["key"], bool(value)))
+        names = [name for _, name, _ in stack]
+        if (
+            len(names) == 5
+            and (names[0], names[2], names[3], names[4]) == ("jobs", "steps", "-", "uses")
+            and names[1] != "-"
+            and stack[0][0] == 0
+            and column == stack[3][0] + 2
+        ):
+            found.add(index)
+    return found
+
+
+def advances_within_major(before: str, after: str) -> bool:
+    old = [int(part) for part in before.split(".")]
+    new = [int(part) for part in after.split(".")]
+    width = max(len(old), len(new))
+    old += [0] * (width - len(old))
+    new += [0] * (width - len(new))
+    return old[0] == new[0] and new > old
+
+
+def is_workflow_pin_update(before: str, after: str) -> bool:
+    old, new = before.split("\n"), after.split("\n")
+    if len(old) != len(new):
+        return False
+    old_steps, new_steps = step_pin_lines(old), step_pin_lines(new)
+    if old_steps is None or new_steps is None:
+        return False
+    changed = [index for index in range(len(old)) if old[index] != new[index]]
+    for index in changed:
+        was, now = USES_PIN_RE.fullmatch(old[index]), USES_PIN_RE.fullmatch(new[index])
+        if not (was and now and index in old_steps and index in new_steps):
+            return False
+        if was.group("prefix", "action", "gap") != now.group("prefix", "action", "gap"):
+            return False
+        if was["sha"] == now["sha"] or was["version"].count(".") != now["version"].count("."):
+            return False
+        if not advances_within_major(was["version"], now["version"]):
+            return False
+    return bool(changed)
+
+
+def is_build_pin_update(before: str, after: str) -> bool:
+    try:
+        import tomllib  # Python 3.11+. Without it the change follows normal governance.
+    except ImportError:
+        return False
+
+    old, new = before.split("\n"), after.split("\n")
+    if len(old) != len(new):
+        return False
+    changed = [(was, now) for was, now in zip(old, new) if was != now]
+    if len(changed) != 1:
+        return False
+    was, now = changed[0]
+    if not was.startswith("requires = [") or (
+        BUILD_PIN_RE.sub(r'"\1=="', was) != BUILD_PIN_RE.sub(r'"\1=="', now)
+    ):
+        return False
+
+    # The parsed documents prove the line is [build-system] requires and nothing else moved.
+    old_pins, new_pins = BUILD_PIN_RE.findall(was), BUILD_PIN_RE.findall(now)
+    try:
+        old_doc, new_doc = tomllib.loads(before), tomllib.loads(after)
+        old_requires = old_doc["build-system"].pop("requires")
+        new_requires = new_doc["build-system"].pop("requires")
+    except (ValueError, KeyError, TypeError, AttributeError):
+        return False
+    return (
+        old_doc == new_doc
+        and old_requires == [f"{name}=={version}" for name, version in old_pins]
+        and new_requires == [f"{name}=={version}" for name, version in new_pins]
+        and all(
+            old_version == new_version or advances_within_major(old_version, new_version)
+            for (_, old_version), (_, new_version) in zip(old_pins, new_pins)
+        )
+    )
+
+
+def is_pin_only_update(merge_base: str | None, changed_files: list[str]) -> bool:
+    """True when every changed path is an in-place edit of eligible version pins."""
+    if not set(changed_files) <= PIN_WORKFLOWS | {PIN_PYPROJECT}:
+        return False
+    revisions = (merge_base, "HEAD") if merge_base else ("HEAD",)
+    modified = set()
+    for line in run_git("diff", "--no-renames", "--raw", *revisions, "--"):
+        fields, path = line.split("\t", 1)
+        old_mode, new_mode, _, _, status = fields.lstrip(":").split()
+        if (old_mode, new_mode, status) == ("100644", "100644", "M"):
+            modified.add(path)
+    if modified != set(changed_files):
+        return False
+
+    for path in changed_files:
+        try:
+            old = git_output("cat-file", "blob", f"{revisions[0]}:{path}")
+            if merge_base:
+                new = git_output("cat-file", "blob", f"HEAD:{path}")
+            else:
+                new = (REPO_ROOT / path).read_bytes()
+                if b"\r" not in old:  # a CRLF checkout of an LF blob is not a change
+                    new = new.replace(b"\r\n", b"\n")
+            before, after = old.decode("utf-8"), new.decode("utf-8")
+        except (OSError, UnicodeDecodeError):
+            return False
+        # Rejects tabs, carriage returns, a byte order mark and unusual line separators.
+        if not all(char == "\n" or char.isprintable() for char in before + after):
+            return False
+        check = is_build_pin_update if path == PIN_PYPROJECT else is_workflow_pin_update
+        if not check(before, after):
+            return False
+    return True
+
+
+def check_revision(
+    merge_base: str | None, *, require_advance: bool = True
+) -> tuple[list[str], str]:
     """Require a valid candidate revision greater than the baseline revision.
 
+    A pin-only update keeps the validity checks and passes ``require_advance=False``.
     Returns the errors and, when there are none, a "before to after" summary.
     """
     errors: list[str] = []
@@ -141,7 +327,7 @@ def check_revision(merge_base: str | None) -> tuple[list[str], str]:
     except ValueError as exc:
         errors.append(f"Candidate ({after_label}): {exc}")
 
-    if before and after and after[1] <= before[1]:
+    if require_advance and before and after and after[1] <= before[1]:
         errors.append(
             f"INTERNAL_VERSION must be greater than {before[0]} ({before_label}), "
             f"found {after[0]} ({after_label})."
@@ -188,12 +374,13 @@ def main() -> int:
             scope = f" relative to {args.base_ref}...HEAD" if args.base_ref else " relative to HEAD"
             print(f"No code/control-surface changes detected{scope}.")
             return 0
-        errors, summary = check_revision(merge_base)
+        pin_only = is_pin_only_update(merge_base, changed_files)
+        errors, summary = check_revision(merge_base, require_advance=not pin_only)
     except RuntimeError as exc:
         print(f"Change-trace validation failed: {exc}", file=sys.stderr)
         return 1
 
-    if "CHANGELOG.md" not in changed_files:
+    if not pin_only and "CHANGELOG.md" not in changed_files:
         errors.insert(0, "CHANGELOG.md must be updated in the same diff.")
 
     if errors:
@@ -205,6 +392,14 @@ def main() -> int:
         for error in errors:
             print(f"- {error}", file=sys.stderr)
         return 1
+
+    if pin_only:
+        print(
+            "Change-trace validation passed: pin-only update of "
+            f"{', '.join(control_files)}. CHANGELOG.md and an INTERNAL_VERSION "
+            "advance are not required."
+        )
+        return 0
 
     print(
         "Change-trace validation passed: CHANGELOG.md is updated and "

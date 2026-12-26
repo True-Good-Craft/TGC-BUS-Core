@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+### Pin-only update trace exception (1.4.4.15)
+- The change-trace guard no longer requires a changelog entry or internal revision advance when every changed path is a pure version-pin update: job-step `uses:` pins in `ci.yml` and `governance-guard.yml`, and exact `[build-system] requires` pins in `pyproject.toml`, each advancing within the same major. Mixed, ambiguous or structural changes and all other files follow the existing rules. Author identity is not used.
+- Test layers: text-matching rules are unit tests of the guard's own functions (`tests/test_validate_change_trace_pins.py`); eligibility, Git states and the wiring to those rules are tested end to end in disposable repositories.
+- Added positive and negative fixture tests, aligned `AGENTS.md` §6 with the exception and updated `SOT.md` §3. Workflows, dependencies, Dependabot settings and application behavior are unchanged. Public version remains 1.4.4. Internal revision advanced from `1.4.4.14` to `1.4.4.15`.
+
 ### Internal revision increase enforcement (1.4.4.14)
 - The change-trace guard now compares `INTERNAL_VERSION` values. A code or control-surface change fails unless the revision is numerically greater than the baseline, so an unchanged, lower or comment-only edit of `core/version.py` no longer passes. Both paths of a moved file count.
 - Both version guards read the values without executing the file, reject missing, duplicate, malformed or unreadable assignments, and require `INTERNAL_VERSION` to extend `VERSION`.
