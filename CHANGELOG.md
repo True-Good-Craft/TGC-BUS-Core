@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+### Internal revision increase enforcement (1.4.4.14)
+- The change-trace guard now compares `INTERNAL_VERSION` values. A code or control-surface change fails unless the revision is numerically greater than the baseline, so an unchanged, lower or comment-only edit of `core/version.py` no longer passes. Both paths of a moved file count.
+- Both version guards read the values without executing the file, reject missing, duplicate, malformed or unreadable assignments, and require `INTERNAL_VERSION` to extend `VERSION`.
+- Added behaviour tests on disposable Git repositories and updated `SOT.md` §3. Application behavior and public version 1.4.4 remain unchanged. Internal revision advanced from `1.4.4.13` to `1.4.4.14`.
+
 ## [1.4.4] - 2026-12-25
 
 ### Release preparation
