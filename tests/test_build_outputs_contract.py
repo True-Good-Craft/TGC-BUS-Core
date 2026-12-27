@@ -261,6 +261,10 @@ def test_a_template_without_a_field_is_refused(tmp_path):
 
 STAND_IN = r'''
 $joined = $args -join " "
+if ($joined -like "*release_preflight.py*") {
+  'PREFLIGHT-EVIDENCE={"schema":1}'
+  exit 0
+}
 if ($args[0] -eq "-c") {
   if ($joined -like "*version_info*") { "3.11" }
   elseif ($joined -like "*core.version*") { "1.4.4" }
@@ -282,6 +286,7 @@ def test_the_scripted_flow_stops_at_an_unversioned_executable(tmp_path):
     tree = tmp_path / "tree"
     _write(tree / "scripts" / "build_core.ps1", BUILD_SCRIPT.read_bytes())
     _write(tree / "scripts" / "verify_release_artifact.py")
+    _write(tree / "scripts" / "release_preflight.py")
     mirror = _write(tree / "scripts" / "_win_version_info.txt", b"tracked mirror")
     _write(tree / "BUS-Core.spec")
     _write(tree / "requirements-windows.lock.txt", b"pyinstaller==6.21.0 \\\n")

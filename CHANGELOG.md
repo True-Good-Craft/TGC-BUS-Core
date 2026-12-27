@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+### Source preflight and release trace base (1.4.4.29)
+- Added `scripts/release_preflight.py`, a read-only check that `scripts/release-check.ps1` and `scripts/build_core.ps1` run before any install, write or cleanup.
+- `-Sign` and `-Release` now refuse a dirty or hidden working-tree state, ignored files in bundled folders, shallow or missing history, a failed change trace, and failed version mirror or lock checks. Release outputs also require an unused `v<VERSION>` tag, a `[VERSION]` changelog section and an empty `[Unreleased]`. Unsigned builds warn and continue.
+- The change trace now compares the highest stable tag below `VERSION` with `HEAD`, or the revision given to the new `-TraceBase` parameter. Before, it compared nothing on a clean checkout.
+- The release gate also runs `sync_version.py check` and `refresh_locks.py check`.
+- Checked with disposable repositories and a stand-in interpreter only. The real gate and build were not run. Public version 1.4.4 is unchanged. Internal revision advanced from `1.4.4.28` to `1.4.4.29`.
+
 ### Release operator sequence (1.4.4.28)
 - The release flow document now lists the owner decisions and operator steps for a Windows release, separates unsigned bundles from signed release outputs that share a file name, and says what to do after a failure. There is no resume.
 - Publication safeguards (F62) are recorded as unresolved.

@@ -70,6 +70,23 @@ The Windows build probes pywin32 tray bindings and PyInstaller. BUS-Core.spec em
 
 Release-mirror publication is not atomic: the versioned R2 release asset is uploaded before manifest signing/verification and stable-manifest overwrite. A later failure can leave a partial external mutation requiring separately approved reconciliation. Manual release-mirror dispatch is a publishing mutation, not a diagnostic or harmless backfill: it uses current default-branch tooling, uploads release content to R2, and can repoint the stable manifest to an older requested tag. It requires explicit owner approval. A push to `main` does not publish a Docker image (see [Docker image publication](#docker-image-publication)); qualifying wiki-path changes pushed to `main` trigger public wiki publication through `.github/workflows/publish-wiki.yml`.
 
+## Source preflight
+
+`scripts/release_preflight.py` runs before `scripts/release-check.ps1` creates an environment and again before `scripts/build_core.ps1` installs, writes or clears anything. It reads local Git data only and never fetches.
+
+| Condition | Unsigned | `-Sign` | `-Release`, or `-Sign -Bundle` |
+| --- | --- | --- | --- |
+| Staged, modified or untracked paths; ignored files under `core`, `tgc` or `license` other than Python caches; `assume-unchanged` or `skip-worktree` entries | Warns, records `dirty` | Refuses | Refuses |
+| No Git evidence | Warns, records `unknown` | Refuses | Refuses |
+| Shallow or grafted history | Warns | Refuses | Refuses |
+| No usable trace base, or the change trace against it fails | Warns | Refuses | Refuses |
+| Version governance, `sync_version.py check` or `refresh_locks.py check` fails | Gate only: fails | Refuses | Refuses |
+| `v<VERSION>` tag at another commit; no single `[VERSION]` changelog section; entries under `[Unreleased]` | Not checked | Not checked | Refuses |
+
+The trace base is the highest numeric stable `vX.Y.Z` tag below `VERSION`, and it must be a strict ancestor of `HEAD`. If there is no such tag, or it is not an ancestor, pass `-TraceBase <revision>` to either script. A first release needs it. An explicit base that cannot be used is refused in every mode.
+
+Exit code 1 means blocked and 2 means the preflight could not tell. Both stop the build. The lock check needs `packaging`, which the prepared `.venv` has.
+
 ## Build outputs and recovery
 
 - `build/` is scratch. Every build that passes environment validation deletes it, including the previous launch smoke logs. Copy anything you need from it before building.
@@ -85,10 +102,10 @@ This is the order of owner decisions and operator actions for a Windows release.
 | # | Operator action or decision | Evidence to expect and keep |
 | --- | --- | --- |
 | 1 | The owner decides the public `VERSION`. Update the mirrors and the changelog, commit, and merge to the default branch. A published version is not reused. | Governance and `sync_version.py check` pass. |
-| 2 | Confirm that the tree is clean, `HEAD` is the default branch head, local tags are current and `v<VERSION>` does not exist elsewhere. Refreshing tags needs network access. | The commit ID, written down. |
+| 2 | Confirm that `HEAD` is the default branch head and that local tags are current. Refreshing tags needs network access. The [source preflight](#source-preflight) checks the tree, the trace base and `v<VERSION>` against local data only. | The commit ID, written down. |
 | 3 | The owner decides whether to preserve or discard the current `dist/`. Preserve is the default. | The decision, recorded before running. |
 | 4 | The owner approves package index access for the gate. | The approval. |
-| 5 | The owner approves release mode, which includes certificate and timestamp access. Run `scripts\release-check.ps1 -Release`. | `[INFO] Canonical VERSION`, and `[INFO] Preserved prior dist/ at` if outputs existed. |
+| 5 | The owner approves release mode, which includes certificate and timestamp access. Run `scripts\release-check.ps1 -Release`. | `[INFO] Source commit`, `[INFO] Trace base`, `[INFO] Canonical VERSION`, and `[INFO] Preserved prior dist/ at` if outputs existed. Any `[BLOCKED]` or `[UNKNOWN]` line stops the run before anything is installed. |
 | 6 | Watch the checks that run before signing. | `[PASS] Launch smoke (unsigned-versioned)`. Nothing is signed yet. |
 | 7 | **Signing.** After `[INFO] Signing versioned EXE`, respond to any prompt from the certificate provider. If it fails or you are unsure, stop. | Nothing is retried automatically. |
 | 8 | Watch the checks on the signed file. | `[PASS] Launch smoke (signed-versioned)`, ZIP verification with SHA-256, `[PASS] Signature verified`, `[PASS] Bundle complete`, `[PASS] Release check passed`. |

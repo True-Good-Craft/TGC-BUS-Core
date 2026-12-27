@@ -1,0 +1,426 @@
+# Copyright (C) 2025-2026 True Good Craft
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""Read-only source preflight for Windows builds.
+
+Reads Git state and version files and runs the offline repository checks. It installs
+nothing, fetches nothing and writes nothing to the repository.
+
+Modes: ``unsigned`` warns about source problems, ``signed`` refuses them, and
+``release`` also checks the candidate tag and the changelog.
+
+Exit codes: 0 ready, 1 blocked, 2 unable to determine.
+"""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import importlib.util
+import json
+import os
+import re
+import subprocess
+import sys
+from pathlib import Path, PurePosixPath
+
+from validate_version_governance import read_version_constant
+
+ROOT = Path(__file__).resolve().parents[1]
+READY, BLOCKED, UNKNOWN = 0, 1, 2
+MODES = ("unsigned", "signed", "release")
+# Folders whose files can end up in the frozen executable or the release ZIP.
+BUNDLED_ROOTS = ("core", "tgc", "license")
+EVIDENCE_PREFIX = "PREFLIGHT-EVIDENCE="
+NUMBER = r"(0|[1-9][0-9]*)"
+VERSION_RE = re.compile(rf"{NUMBER}\.{NUMBER}\.{NUMBER}")
+TAG_RE = re.compile(rf"v{VERSION_RE.pattern}")
+# A leading letter, digit or underscore keeps a Git option out of an explicit base.
+REVISION_RE = re.compile(r"[A-Za-z0-9_][A-Za-z0-9._/~^-]*")
+# Variables that would point Git at a different repository or history.
+REPOSITORY_VARIABLES = {
+    "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+    "GIT_COMMON_DIR",
+    "GIT_DIR",
+    "GIT_GRAFT_FILE",
+    "GIT_INDEX_FILE",
+    "GIT_NAMESPACE",
+    "GIT_OBJECT_DIRECTORY",
+    "GIT_REPLACE_REF_BASE",
+    "GIT_SHALLOW_FILE",
+    "GIT_WORK_TREE",
+}
+# Name, script, arguments. All are offline and write nothing.
+REPOSITORY_CHECKS = (
+    ("Version governance", "validate_version_governance.py", ()),
+    ("Version mirrors", "sync_version.py", ("check",)),
+    ("Dependency locks", "refresh_locks.py", ("check",)),
+)
+
+
+class Unreadable(Exception):
+    """The evidence cannot be established."""
+
+
+class Refused(Exception):
+    """The evidence is clear and the answer is no."""
+
+
+def child_environment() -> dict[str, str]:
+    """Environment for Git and the check scripts: no writes, fetches or replaced history."""
+    env = {k: v for k, v in os.environ.items() if k.upper() not in REPOSITORY_VARIABLES}
+    env.update(
+        GIT_NO_LAZY_FETCH="1",
+        GIT_NO_REPLACE_OBJECTS="1",
+        GIT_OPTIONAL_LOCKS="0",
+        GIT_TERMINAL_PROMPT="0",
+        PYTHONDONTWRITEBYTECODE="1",
+    )
+    count = env.get("GIT_CONFIG_COUNT", "")
+    index = int(count) if count.isdigit() else 0
+    for key, value in (
+        ("core.fsmonitor", "false"),
+        ("core.untrackedCache", "false"),
+        ("core.warnAmbiguousRefs", "true"),
+    ):
+        env[f"GIT_CONFIG_KEY_{index}"] = key
+        env[f"GIT_CONFIG_VALUE_{index}"] = value
+        index += 1
+    env["GIT_CONFIG_COUNT"] = str(index)
+    return env
+
+
+def git(root: Path, *args: str, ok: tuple[int, ...] = (0,)) -> subprocess.CompletedProcess[bytes]:
+    try:
+        result = subprocess.run(
+            ["git", *args], cwd=root, env=child_environment(), capture_output=True, check=False
+        )
+    except OSError as exc:
+        raise Unreadable(f"git could not be run ({type(exc).__name__})") from exc
+    if result.returncode not in ok:
+        lines = result.stderr.decode("utf-8", "replace").strip().splitlines()
+        raise Unreadable(f"git {args[0]} failed: {lines[0] if lines else result.returncode}")
+    return result
+
+
+def _text(data: bytes) -> str:
+    return data.decode("utf-8", "surrogateescape")
+
+
+def _records(data: bytes) -> list[str]:
+    return [_text(record) for record in data.split(b"\0") if record]
+
+
+def _one(root: Path, *args: str) -> str:
+    return _text(git(root, *args).stdout).strip()
+
+
+def _digest(path: Path) -> str:
+    try:
+        if path.is_dir():
+            return "directory"
+        return hashlib.sha256(path.read_bytes()).hexdigest()
+    except FileNotFoundError:
+        return "missing"
+    except OSError:
+        return "unreadable"
+
+
+def _is_python_cache(relative: str) -> bool:
+    path = PurePosixPath(relative)
+    return path.parent.name == "__pycache__" and path.suffix in (".pyc", ".pyo")
+
+
+def read_source(root: Path) -> dict[str, object]:
+    """Commit, tree and everything in the working tree that they do not describe."""
+    top = _one(root, "rev-parse", "--show-toplevel")
+    try:
+        same = os.path.samefile(top, root)
+    except OSError:
+        same = False
+    if not same:
+        raise Unreadable("this folder is not the root of its own Git working tree")
+
+    head = _one(root, "rev-parse", "--verify", "HEAD^{commit}")
+    tree = _one(root, "rev-parse", "--verify", "HEAD^{tree}")
+    status = git(
+        root, "status", "--porcelain=v1", "-z", "--untracked-files=all",
+        "--ignore-submodules=none", "--no-renames",
+    )
+    changed = [[record[:2], record[3:]] for record in _records(status.stdout)]
+    listed = git(root, "ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--", *BUNDLED_ROOTS)
+    ignored = [path for path in _records(listed.stdout) if not _is_python_cache(path)]
+    # A lower-case tag means assume-unchanged and S means skip-worktree. Status trusts both.
+    hidden = [
+        record[2:]
+        for record in _records(git(root, "ls-files", "-v", "-z").stdout)
+        if record[0].islower() or record[0] == "S"
+    ]
+    paths = sorted({path for _, path in changed} | set(ignored) | set(hidden))
+    return {
+        "head": head,
+        "tree": tree,
+        "changed": changed,
+        "ignored": ignored,
+        "hidden": hidden,
+        "digests": {path: _digest(root / path) for path in paths},
+    }
+
+
+def history_problems(root: Path) -> list[str]:
+    problems = []
+    if _one(root, "rev-parse", "--is-shallow-repository") != "false":
+        problems.append("The repository is shallow. Fetch the full history as a separate step.")
+    grafts = root / _one(root, "rev-parse", "--git-path", "info/grafts")
+    if grafts.is_file() and grafts.stat().st_size:
+        problems.append("The repository has grafts, so its history cannot be verified.")
+    return problems
+
+
+def _commit(root: Path, revision: str) -> str:
+    result = git(
+        root, "rev-parse", "--verify", "--end-of-options", f"{revision}^{{commit}}", ok=(0, 128)
+    )
+    if result.returncode:
+        raise Refused(f"'{revision}' does not resolve to a commit.")
+    if b"ambiguous" in result.stderr:
+        raise Refused(f"'{revision}' is ambiguous. Use a full ref name or commit ID.")
+    return _text(result.stdout).strip()
+
+
+def _tags(root: Path) -> list[str]:
+    refs = git(root, "for-each-ref", "--format=%(refname)", "refs/tags").stdout
+    return [line.removeprefix("refs/tags/") for line in _text(refs).splitlines()]
+
+
+def choose_trace_base(root: Path, version: str, head: str, explicit: str | None) -> tuple[str, str]:
+    """The ref and commit the change trace compares against. Never falls back to none."""
+    if explicit is None:
+        current = tuple(int(part) for part in version.split("."))
+        lower = {}
+        for name in _tags(root):
+            match = TAG_RE.fullmatch(name)
+            if match and tuple(int(part) for part in match.groups()) < current:
+                lower[tuple(int(part) for part in match.groups())] = name
+        if not lower:
+            raise Refused(f"No release tag below {version}. Pass -TraceBase.")
+        selected = lower[max(lower)]
+        revision, advice = f"refs/tags/{selected}", " Pass -TraceBase."
+    else:
+        if not REVISION_RE.fullmatch(explicit):
+            raise Refused(f"'{explicit}' is not an accepted -TraceBase revision.")
+        selected = revision = explicit
+        advice = ""
+
+    try:
+        commit = _commit(root, revision)
+    except Refused as exc:
+        raise Refused(f"{exc}{advice}") from exc
+    if commit == head:
+        raise Refused(f"Trace base '{selected}' is HEAD, so it compares nothing.{advice}")
+    if git(root, "merge-base", "--is-ancestor", commit, head, ok=(0, 1)).returncode:
+        raise Refused(f"Trace base '{selected}' is not an ancestor of HEAD.{advice}")
+    return selected, commit
+
+
+def changelog_problems(text: str, version: str) -> list[str]:
+    sections: list[tuple[str, list[str]]] = []
+    for line in text.splitlines():
+        if line.startswith("## "):
+            sections.append((line[3:].strip(), []))
+        elif sections:
+            sections[-1][1].append(line)
+
+    problems = []
+    numbered = re.compile(rf"\[{re.escape(version)}\](\s.*)?")
+    found = sum(1 for heading, _ in sections if numbered.fullmatch(heading))
+    if found != 1:
+        problems.append(f"CHANGELOG.md needs exactly one [{version}] section, found {found}.")
+    for heading, body in sections:
+        if heading.lstrip("[").lower().startswith("unreleased") and "".join(body).strip():
+            problems.append("CHANGELOG.md still has entries under Unreleased.")
+    return problems
+
+
+def run_script(root: Path, script: str, arguments: tuple[str, ...]) -> tuple[int, str]:
+    path = root / "scripts" / script
+    if not path.is_file():
+        return UNKNOWN, f"scripts/{script} is missing"
+    if script == "refresh_locks.py" and importlib.util.find_spec("packaging") is None:
+        return UNKNOWN, "this interpreter cannot import 'packaging'. Use a prepared environment"
+    result = subprocess.run(
+        [sys.executable, "-B", str(path), *arguments],
+        cwd=root, env=child_environment(), capture_output=True, check=False,
+    )
+    output = (result.stdout + result.stderr).decode("utf-8", "replace").strip()
+    code = result.returncode if result.returncode in (READY, BLOCKED) else UNKNOWN
+    return code, output
+
+
+class Report:
+    def __init__(self, mode: str) -> None:
+        self.mode = mode
+        self.lines: list[str] = []
+        self.warnings: list[str] = []
+        self.blockers: list[str] = []
+        self.unknowns: list[str] = []
+        self.evidence: dict[str, object] = {
+            "schema": 1,
+            "mode": mode,
+            "version": None,
+            "internal_version": None,
+            "source": {"status": "unknown"},
+            "trace_base": None,
+        }
+
+    def info(self, message: str) -> None:
+        self.lines.append(f"[INFO] {message}")
+
+    def problem(self, kind: int, message: str, *, required: bool) -> None:
+        if not required:
+            tag, target = "WARN", self.warnings
+        elif kind == UNKNOWN:
+            tag, target = "UNKNOWN", self.unknowns
+        else:
+            tag, target = "BLOCKED", self.blockers
+        target.append(message)
+        self.lines.append(f"[{tag}] {message}")
+
+    @property
+    def code(self) -> int:
+        return BLOCKED if self.blockers else UNKNOWN if self.unknowns else READY
+
+
+def _listing(paths: list[str]) -> str:
+    shown = ", ".join(paths[:10])
+    return shown if len(paths) <= 10 else f"{shown} and {len(paths) - 10} more"
+
+
+def evaluate(
+    root: Path, mode: str, trace_base: str | None = None, *, run_checks: bool | None = None
+) -> Report:
+    enforce = mode != "unsigned"
+    run_checks = enforce if run_checks is None else run_checks
+    required = enforce or trace_base is not None
+    report = Report(mode)
+
+    version = None
+    try:
+        source_text = (root / "core" / "version.py").read_text(encoding="utf-8-sig")
+        version = read_version_constant(source_text, "VERSION")
+        report.evidence["internal_version"] = read_version_constant(source_text, "INTERNAL_VERSION")
+        if not VERSION_RE.fullmatch(version):
+            raise ValueError(f"VERSION {version!r} is not X.Y.Z")
+        report.evidence["version"] = version
+    except (OSError, ValueError) as exc:
+        version = None
+        report.problem(UNKNOWN, f"core/version.py cannot be read: {exc}", required=enforce or run_checks)
+
+    source = None
+    try:
+        source = read_source(root)
+        history = history_problems(root)
+    except Unreadable as exc:
+        source, history = None, []
+        report.problem(
+            UNKNOWN, f"Git evidence is unavailable, so the source is not known to be clean: {exc}.",
+            required=enforce,
+        )
+
+    if source is not None:
+        dirty = bool(source["changed"] or source["ignored"] or source["hidden"])
+        report.evidence["source"] = {"status": "dirty" if dirty else "clean", **source}
+        report.info(f"Source commit {source['head']}, tree {source['tree']}.")
+        if not dirty:
+            report.info("Working tree is clean.")
+        if source["changed"]:
+            paths = [path for _, path in source["changed"]]
+            report.problem(
+                BLOCKED, f"Staged, modified or untracked: {_listing(paths)}.", required=enforce
+            )
+        if source["ignored"]:
+            report.problem(
+                BLOCKED, f"Ignored files inside bundled folders: {_listing(source['ignored'])}.",
+                required=enforce,
+            )
+        if source["hidden"]:
+            report.problem(
+                BLOCKED, f"Entries hidden from status (assume-unchanged or skip-worktree): "
+                f"{_listing(source['hidden'])}.", required=enforce,
+            )
+        for message in history:
+            report.problem(BLOCKED, message, required=enforce)
+
+    if source is not None and version is not None:
+        try:
+            ref, commit = choose_trace_base(root, version, source["head"], trace_base)
+        except Refused as exc:
+            report.problem(BLOCKED, str(exc), required=required)
+        except Unreadable as exc:
+            report.problem(UNKNOWN, f"The trace base cannot be verified: {exc}.", required=required)
+        else:
+            report.evidence["trace_base"] = {"ref": ref, "commit": commit, "required": required}
+            report.info(f"Trace base {ref} is {commit}.")
+            code, output = run_script(root, "validate_change_trace.py", ("--base-ref", commit))
+            if code == READY:
+                report.info(f"Change trace against {ref} passed.")
+            else:
+                report.problem(code, f"Change trace against {ref} failed: {output}", required=required)
+    elif trace_base is not None:
+        report.problem(UNKNOWN, "-TraceBase cannot be verified.", required=True)
+
+    if run_checks:
+        for name, script, arguments in REPOSITORY_CHECKS:
+            code, output = run_script(root, script, arguments)
+            if code == READY:
+                report.info(f"{name} check passed.")
+            else:
+                report.problem(code, f"{name} check failed: {output}", required=True)
+
+    if mode == "release" and version is not None:
+        if source is not None:
+            try:
+                name = f"v{version}"
+                if name in _tags(root) and _commit(root, f"refs/tags/{name}") != source["head"]:
+                    report.problem(
+                        BLOCKED, f"Tag {name} already exists at another commit. "
+                        "A published version is not reused.", required=True,
+                    )
+            except (Refused, Unreadable) as exc:
+                report.problem(UNKNOWN, f"The candidate tag cannot be checked: {exc}", required=True)
+        try:
+            changelog = (root / "CHANGELOG.md").read_text(encoding="utf-8-sig")
+        except (OSError, UnicodeDecodeError) as exc:
+            report.problem(UNKNOWN, f"CHANGELOG.md cannot be read: {exc}", required=True)
+        else:
+            for message in changelog_problems(changelog, version):
+                report.problem(BLOCKED, message, required=True)
+
+    report.evidence["warnings"] = report.warnings
+    return report
+
+
+def _parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="release_preflight.py", description="Read-only build source preflight.", allow_abbrev=False
+    )
+    commands = parser.add_subparsers(dest="command", required=True)
+    check = commands.add_parser("check", help="check the source before a build", allow_abbrev=False)
+    check.add_argument("--mode", choices=MODES, required=True)
+    check.add_argument("--trace-base")
+    return parser
+
+
+def main(argv: list[str] | None = None, root: Path | None = None) -> int:
+    for stream in (sys.stdout, sys.stderr):
+        stream.reconfigure(errors="backslashreplace")
+    options = _parser().parse_args(argv)
+    report = evaluate(root or ROOT, options.mode, options.trace_base)
+    print("\n".join(report.lines))
+    if report.code == READY:
+        print(EVIDENCE_PREFIX + json.dumps(report.evidence, separators=(",", ":")))
+    else:
+        print(f"Source preflight refused this {options.mode} build. Nothing was changed.")
+    return report.code
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

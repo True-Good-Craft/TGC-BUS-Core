@@ -14,7 +14,8 @@ param(
   [string]$TimestampUrl = "http://timestamp.digicert.com",
   [string]$SignToolPath = "signtool",
   [string]$BuildPythonPath = "",
-  [switch]$DiscardPriorOutputs
+  [switch]$DiscardPriorOutputs,
+  [string]$TraceBase = ""
 )
 
 $ErrorActionPreference = "Stop"
@@ -104,6 +105,28 @@ function Invoke-NativeCapture {
   }
 
   return (($output | ForEach-Object { $_.ToString() }) -join [Environment]::NewLine).Trim()
+}
+
+function Invoke-SourcePreflight {
+  param(
+    [string]$PythonPath,
+    [string[]]$Arguments
+  )
+
+  # Throws on a refusal, before the caller has installed, written or cleared anything.
+  $output = Invoke-NativeCapture -FilePath $PythonPath -Arguments $Arguments -Description "Source preflight"
+  $evidence = ""
+  foreach ($line in ($output -split "\r?\n")) {
+    if ($line.StartsWith("PREFLIGHT-EVIDENCE=")) {
+      $evidence = $line.Substring("PREFLIGHT-EVIDENCE=".Length)
+    } elseif ($line) {
+      Write-Host $line
+    }
+  }
+  if (-not $evidence) {
+    throw "Source preflight returned no evidence."
+  }
+  return $evidence
 }
 
 function Assert-OnefileArchive {
@@ -454,6 +477,10 @@ if (!(Test-Path $buildLock -PathType Leaf)) {
 if (!(Test-Path $artifactVerifier -PathType Leaf)) {
   throw "Release artifact verifier not found: $artifactVerifier"
 }
+$preflightScript = Join-Path $ROOT "scripts\release_preflight.py"
+if (!(Test-Path $preflightScript -PathType Leaf)) {
+  throw "Release preflight not found: $preflightScript"
+}
 
 # -----------------------------
 # Env (prod mode)
@@ -482,6 +509,18 @@ $pyMM = Invoke-NativeCapture `
 if ($pyMM -ne "3.11") {
   throw "Build venv must be Python 3.11.x (got $pyMM). Recreate .venv with: py -3.11 -m venv .venv"
 }
+
+# -----------------------------
+# Source preflight
+# -----------------------------
+# A signed build stops here on a source problem. An unsigned build only warns.
+# -Sign with -Bundle produces the release outputs, so it gets the release checks.
+$preflightMode = if ($Sign -and $Bundle) { "release" } elseif ($Sign.IsPresent) { "signed" } else { "unsigned" }
+$preflightArguments = @("-B", $preflightScript, "check", "--mode", $preflightMode)
+if ($PSBoundParameters.ContainsKey("TraceBase")) {
+  $preflightArguments += "--trace-base=$TraceBase"
+}
+$sourceEvidence = Invoke-SourcePreflight -PythonPath $venvPy -Arguments $preflightArguments
 
 $isExplicitVersion = -not [string]::IsNullOrWhiteSpace($Version)
 if (-not $isExplicitVersion) {
