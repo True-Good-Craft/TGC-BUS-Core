@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+### Windows build metadata, prior outputs and archive checks (1.4.4.27)
+- The build writes its Windows version file to `build/version-info/` and no longer rewrites the tracked `scripts/_win_version_info.txt`. `BUS-Core.spec` reads the file named by `BUSCORE_VERSION_FILE`, or the tracked file in a direct spec build, and fails if the named file is missing.
+- The build now reads the versioned executable's version resource and stops if the numeric or text fields are absent or differ from the generated file.
+- `-Version` is for unsigned development builds. `-Release` and `-Sign` now refuse it.
+- A non-empty `dist/` is moved to `dist-previous/<UTC time>/` instead of being deleted. `-DiscardPriorOutputs`, also on `release-check.ps1`, discards the current `dist/` only. The build stops on a link or junction, a failed move or a failed cleanup.
+- Removed a repeated inspection of the unsigned executable. The ZIP entry rules now live in `scripts/verify_release_artifact.py`, which also refuses repeated and case-variant required entries and extra empty folders.
+- Checked with offline fixtures only. No real build was run. Public version 1.4.4 is unchanged. Internal revision advanced from `1.4.4.26` to `1.4.4.27`.
+
 ### Windows path properties and offline update checks (1.4.4.26)
 - Generate valid Windows filenames for positive filesystem properties. Keep hostile payload and traversal inputs unrestricted by the filename filter.
 - Stub manifest transport in the update contract and owner permission tests. Both tests require the service to reach the stub.

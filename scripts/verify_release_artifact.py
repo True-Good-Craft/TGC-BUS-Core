@@ -10,6 +10,7 @@ import json
 import shutil
 import tempfile
 import zipfile
+from collections import Counter
 from pathlib import Path
 from typing import Any, Callable
 
@@ -84,19 +85,24 @@ def inspect_zip(
 ) -> dict[str, Any]:
     path = path.resolve(strict=True)
     with zipfile.ZipFile(path) as archive:
-        file_entries = [item for item in archive.infolist() if not item.is_dir()]
-        names = {item.filename.replace("\\", "/") for item in file_entries}
-        required = {expected_exe_name, "README.md", "license/SOT.md"}
-        missing = sorted(required - names)
+        entries = [item.filename.replace("\\", "/") for item in archive.infolist()]
+        names = {name for name in entries if not name.endswith("/")}
+        required = (expected_exe_name, "README.md", "license/SOT.md")
+
+        # Count before collapsing into sets, so duplicates stay visible.
+        counts = Counter(name.rstrip("/").casefold() for name in entries)
+        repeated = [name for name in required if counts[name.casefold()] > 1]
+        if repeated:
+            raise VerificationError(f"ZIP has more than one entry for: {', '.join(repeated)}")
+
+        missing = sorted(set(required) - names)
         if missing:
             raise VerificationError(f"ZIP is missing required entries: {', '.join(missing)}")
 
+        # Directory entries count too: an empty folder is still an extra root.
         unexpected_roots = sorted(
-            {
-                name.split("/", 1)[0]
-                for name in names
-                if name.split("/", 1)[0] not in {expected_exe_name, "README.md", "license"}
-            }
+            {name.split("/", 1)[0] for name in entries}
+            - {expected_exe_name, "README.md", "license"}
         )
         if unexpected_roots:
             raise VerificationError(f"ZIP has unexpected root entries: {', '.join(unexpected_roots)}")

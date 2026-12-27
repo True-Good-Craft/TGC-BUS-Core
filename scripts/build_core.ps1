@@ -13,7 +13,8 @@ param(
   [string]$SignerThumbprint = "55474aa9a2d562022a6590d487045e069457f985",
   [string]$TimestampUrl = "http://timestamp.digicert.com",
   [string]$SignToolPath = "signtool",
-  [string]$BuildPythonPath = ""
+  [string]$BuildPythonPath = "",
+  [switch]$DiscardPriorOutputs
 )
 
 $ErrorActionPreference = "Stop"
@@ -21,6 +22,12 @@ $ErrorActionPreference = "Stop"
 if ($Release) {
   $Sign = $true
   $Bundle = $true
+}
+
+# An override changes file names and Windows metadata, not the VERSION the app
+# reports, so it is limited to unsigned development builds.
+if ($Sign -and $PSBoundParameters.ContainsKey("Version")) {
+  throw "-Version is for unsigned development builds only. Remove it from -Release and -Sign builds."
 }
 
 function Normalize-Thumbprint {
@@ -196,6 +203,167 @@ function Assert-LaunchSmoke {
   }
 }
 
+function Get-OutputAttributes {
+  param([string]$Path)
+
+  # Reads the entry itself, so a link reports as a link even if its target is gone.
+  try {
+    return [System.IO.File]::GetAttributes($Path)
+  } catch [System.IO.FileNotFoundException] {
+    return $null
+  } catch [System.IO.DirectoryNotFoundException] {
+    return $null
+  }
+}
+
+function Test-OutputDirectory {
+  param([string]$Path)
+
+  $attributes = Get-OutputAttributes -Path $Path
+  if ($null -eq $attributes) {
+    return $false
+  }
+  if ($attributes -band [System.IO.FileAttributes]::ReparsePoint) {
+    throw "Refusing to touch '$Path': it is a link or junction."
+  }
+  if (-not ($attributes -band [System.IO.FileAttributes]::Directory)) {
+    throw "Refusing to touch '$Path': it is not a directory."
+  }
+  return $true
+}
+
+function Assert-NoRedirections {
+  param([string]$Path)
+
+  # Walk by hand so that no link is ever followed.
+  $pending = [System.Collections.Generic.Stack[string]]::new()
+  $pending.Push($Path)
+  while ($pending.Count -gt 0) {
+    foreach ($entry in [System.IO.Directory]::GetFileSystemEntries($pending.Pop())) {
+      $attributes = [System.IO.File]::GetAttributes($entry)
+      if ($attributes -band [System.IO.FileAttributes]::ReparsePoint) {
+        throw "Refusing to clear '$Path': '$entry' is a link or junction."
+      }
+      if ($attributes -band [System.IO.FileAttributes]::Directory) {
+        $pending.Push($entry)
+      }
+    }
+  }
+}
+
+function Get-PriorOutputStamp {
+  return [DateTime]::UtcNow.ToString("yyyyMMdd'T'HHmmssfff'Z'", [System.Globalization.CultureInfo]::InvariantCulture)
+}
+
+function Clear-BuildOutputs {
+  param(
+    [string]$Root,
+    [switch]$DiscardPriorOutputs
+  )
+
+  # Only these fixed children of the repository root are ever touched. build/ is
+  # scratch. dist/ is preserved unless discard was requested. Nothing under
+  # dist-previous/ is overwritten or removed.
+  $build = Join-Path $Root "build"
+  $dist = Join-Path $Root "dist"
+  $archive = Join-Path $Root "dist-previous"
+
+  # Check every path before the first move or removal.
+  $hasBuild = Test-OutputDirectory -Path $build
+  $hasDist = Test-OutputDirectory -Path $dist
+  [void](Test-OutputDirectory -Path $archive)
+  if ($hasBuild) { Assert-NoRedirections -Path $build }
+  if ($hasDist) { Assert-NoRedirections -Path $dist }
+
+  if ($hasDist -and -not $DiscardPriorOutputs -and [System.IO.Directory]::GetFileSystemEntries($dist).Length -gt 0) {
+    New-Item -ItemType Directory -Path $archive -Force | Out-Null
+    $destination = Join-Path $archive (Get-PriorOutputStamp)
+    if ($null -ne (Get-OutputAttributes -Path $destination)) {
+      throw "Prior output was not preserved; the destination already exists: $destination"
+    }
+    # A rename, which fails instead of merging or overwriting.
+    [System.IO.Directory]::Move($dist, $destination)
+    Write-Host "[INFO] Preserved prior dist/ at $destination"
+  }
+
+  foreach ($path in @($build, $dist)) {
+    if ($null -ne (Get-OutputAttributes -Path $path)) {
+      Remove-Item -LiteralPath $path -Recurse -Force -ErrorAction Stop
+    }
+    if ($null -ne (Get-OutputAttributes -Path $path)) {
+      throw "Failed to clear '$path'."
+    }
+  }
+}
+
+function Invoke-WithVersionFile {
+  param(
+    [string]$VersionFile,
+    [scriptblock]$Action
+  )
+
+  if (!(Test-Path -LiteralPath $VersionFile -PathType Leaf)) {
+    throw "Generated version file not found: $VersionFile"
+  }
+  $savedVersionFile = $env:BUSCORE_VERSION_FILE
+  try {
+    $env:BUSCORE_VERSION_FILE = $VersionFile
+    & $Action
+  } finally {
+    # Assigning $null removes the variable, restoring an unset caller state.
+    $env:BUSCORE_VERSION_FILE = $savedVersionFile
+  }
+}
+
+function Get-VersionFileStrings {
+  param([string]$VersionFile)
+
+  $strings = @{}
+  $text = [System.IO.File]::ReadAllText($VersionFile)
+  foreach ($match in [regex]::Matches($text, "StringStruct\('(\w+)', '([^\r\n]*)'\)")) {
+    $strings[$match.Groups[1].Value] = $match.Groups[2].Value
+  }
+  return $strings
+}
+
+function Assert-VersionMetadata {
+  param(
+    [object]$Metadata,
+    [hashtable]$Strings,
+    [int[]]$Numbers,
+    [string]$Label
+  )
+
+  $problems = @()
+  $fields = @(
+    "CompanyName", "FileDescription", "FileVersion", "InternalName",
+    "LegalCopyright", "OriginalFilename", "ProductName", "ProductVersion"
+  )
+  foreach ($field in $fields) {
+    $actual = [string]$Metadata.$field
+    if (-not $Strings.ContainsKey($field)) {
+      $problems += "$field is missing from the generated version file"
+    } elseif ([string]::IsNullOrEmpty($actual)) {
+      $problems += "$field is absent"
+    } elseif ($actual -cne $Strings[$field]) {
+      $problems += "$field is '$actual', expected '$($Strings[$field])'"
+    }
+  }
+  $expected = $Numbers -join "."
+  foreach ($kind in @("File", "Product")) {
+    $actual = @(
+      $Metadata."$($kind)MajorPart", $Metadata."$($kind)MinorPart",
+      $Metadata."$($kind)BuildPart", $Metadata."$($kind)PrivatePart"
+    ) -join "."
+    if ($actual -ne $expected) {
+      $problems += "numeric $($kind.ToLowerInvariant()) version is '$actual', expected '$expected'"
+    }
+  }
+  if ($problems.Count -gt 0) {
+    throw "Version metadata check failed for '$Label': $($problems -join '; ')."
+  }
+}
+
 function New-ReleaseBundle {
   param(
     [string]$VersionedExe,
@@ -225,7 +393,9 @@ function New-ReleaseBundle {
   $stagePath = Join-Path $bundleRoot $BundleName
   $zipPath = Join-Path $DistPath "$BundleName.zip"
 
-  Remove-Item -Recurse -Force $stagePath -ErrorAction SilentlyContinue
+  if (Test-Path -LiteralPath $stagePath) {
+    Remove-Item -LiteralPath $stagePath -Recurse -Force
+  }
   New-Item -ItemType Directory -Path $stagePath -Force | Out-Null
 
   Copy-Item $VersionedExe (Join-Path $stagePath (Split-Path -Leaf $VersionedExe)) -Force
@@ -233,58 +403,12 @@ function New-ReleaseBundle {
   Copy-Item $LicensePath (Join-Path $stagePath "license") -Recurse -Force
   Copy-Item $SotPath (Join-Path $stagePath "license\SOT.md") -Force
 
-  Remove-Item -Force $zipPath -ErrorAction SilentlyContinue
+  if (Test-Path -LiteralPath $zipPath) {
+    Remove-Item -LiteralPath $zipPath -Force
+  }
   Compress-Archive -Path (Join-Path $stagePath "*") -DestinationPath $zipPath -Force
 
-  $archive = [System.IO.Compression.ZipFile]::OpenRead($zipPath)
-  try {
-    $rootEntries = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
-    $rootExeCount = 0
-    $rootReadmeCount = 0
-    $licenseFileCount = 0
-    $licenseSotCount = 0
-    $expectedExeName = Split-Path -Leaf $VersionedExe
-
-    foreach ($entry in $archive.Entries) {
-      $entryPath = $entry.FullName.Replace("\", "/")
-      $parts = $entryPath.Split("/", [System.StringSplitOptions]::RemoveEmptyEntries)
-      if ($parts.Count -eq 0) { continue }
-
-      [void]$rootEntries.Add($parts[0])
-
-      if ($parts.Count -eq 1 -and $parts[0] -eq $expectedExeName) {
-        $rootExeCount++
-      } elseif ($parts.Count -eq 1 -and $parts[0] -eq "README.md") {
-        $rootReadmeCount++
-      } elseif ($parts.Count -gt 1 -and $parts[0] -eq "license" -and -not [string]::IsNullOrEmpty($entry.Name)) {
-        $licenseFileCount++
-        if ($entryPath -eq "license/SOT.md") {
-          $licenseSotCount++
-        }
-      }
-    }
-
-    $allowedRoots = @($expectedExeName, "README.md", "license")
-    foreach ($rootEntry in $rootEntries) {
-      if ($allowedRoots -notcontains $rootEntry) {
-        throw "Bundle verification failed for '$zipPath': unexpected root entry '$rootEntry'."
-      }
-    }
-    if ($rootExeCount -ne 1) {
-      throw "Bundle verification failed for '$zipPath': expected one root '$expectedExeName' entry, found $rootExeCount."
-    }
-    if ($rootReadmeCount -ne 1) {
-      throw "Bundle verification failed for '$zipPath': expected one root 'README.md' entry, found $rootReadmeCount."
-    }
-    if ($licenseFileCount -lt 1) {
-      throw "Bundle verification failed for '$zipPath': expected at least one file under 'license/'."
-    }
-    if ($licenseSotCount -ne 1) {
-      throw "Bundle verification failed for '$zipPath': expected one 'license/SOT.md' entry, found $licenseSotCount."
-    }
-  } finally {
-    $archive.Dispose()
-  }
+  $expectedExeName = Split-Path -Leaf $VersionedExe
 
   Invoke-NativeChecked `
     -FilePath $PythonPath `
@@ -367,7 +491,7 @@ if (-not $isExplicitVersion) {
   }
   Write-Host "[INFO] Using build version: $Version (from canonical core version)" -ForegroundColor DarkGray
 } else {
-  Write-Host "[INFO] Using build version: $Version (explicit override)" -ForegroundColor DarkGray
+  Write-Host "[INFO] Using build version: $Version (unsigned override: file names and Windows metadata only; the app keeps its own VERSION)" -ForegroundColor DarkGray
 }
 
 # Ensure version is X.Y.Z
@@ -408,13 +532,15 @@ Write-Host "[INFO] PyInstaller: $pyInstallerVersion (governed pin)" -ForegroundC
 # Clean build outputs only after the environment is proven usable
 # -----------------------------
 Write-Host "[INFO] Cleaning previous builds" -ForegroundColor Cyan
-Remove-Item -Recurse -Force $BUILD -ErrorAction SilentlyContinue
-Remove-Item -Recurse -Force $DIST  -ErrorAction SilentlyContinue
+Clear-BuildOutputs -Root $ROOT -DiscardPriorOutputs:$DiscardPriorOutputs
 
 # -----------------------------
 # Write Windows version-info file (Explorer metadata)
 # -----------------------------
-$versionFile = Join-Path $ROOT "scripts\_win_version_info.txt"
+# A build-only copy. scripts\_win_version_info.txt stays the tracked mirror.
+$versionDir = Join-Path $BUILD "version-info"
+New-Item -ItemType Directory -Path $versionDir -Force | Out-Null
+$versionFile = Join-Path $versionDir "_win_version_info.txt"
 $year = (Get-Date).Year
 
 @"
@@ -456,10 +582,12 @@ Write-Host "[INFO] Version info written: $versionFile" -ForegroundColor DarkGray
 # Build via SPEC (canonical)
 # -----------------------------
 Write-Host "[INFO] Running PyInstaller (SPEC, expected ONEFILE)" -ForegroundColor Cyan
-Invoke-NativeChecked `
-  -FilePath $venvPy `
-  -Arguments @("-m", "PyInstaller", "--noconfirm", "--clean", $spec) `
-  -Description "PyInstaller onefile build"
+Invoke-WithVersionFile -VersionFile $versionFile -Action {
+  Invoke-NativeChecked `
+    -FilePath $venvPy `
+    -Arguments @("-m", "PyInstaller", "--noconfirm", "--clean", $spec) `
+    -Description "PyInstaller onefile build"
+}
 
 # -----------------------------
 # Post: Validate onefile output
@@ -478,11 +606,6 @@ if (Test-Path $internalPath) {
   throw "Build produced ONEDIR artifacts ($internalPath). Expected ONEFILE only. Fix the .spec (remove COLLECT and exclude_binaries)."
 }
 
-Assert-OnefileArchive `
-  -PythonPath $venvPy `
-  -VerifierPath $artifactVerifier `
-  -ExecutablePath $exeOut
-
 # Optional: rename output to include version (keeps releases sane)
 $finalExe = Join-Path $DIST "$Name-$Version.exe"
 $VersionedExe = $finalExe
@@ -497,6 +620,11 @@ Assert-OnefileArchive `
   -PythonPath $venvPy `
   -VerifierPath $artifactVerifier `
   -ExecutablePath $VersionedExe
+Assert-VersionMetadata `
+  -Metadata ([System.Diagnostics.FileVersionInfo]::GetVersionInfo($VersionedExe)) `
+  -Strings (Get-VersionFileStrings -VersionFile $versionFile) `
+  -Numbers @($VMAJOR, $VMINOR, $VPATCH, 0) `
+  -Label $VersionedExe
 Assert-LaunchSmoke `
   -ExecutablePath $VersionedExe `
   -SmokeRoot (Join-Path $BUILD "launch-smoke") `

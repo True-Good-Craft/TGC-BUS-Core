@@ -1,8 +1,19 @@
 # -*- mode: python ; coding: utf-8 -*-
 
+import os
 from pathlib import Path
 
 ROOT = Path(SPECPATH).resolve()
+
+# scripts/build_core.ps1 names its generated copy here. A direct spec build uses
+# the tracked mirror. A named file that does not exist is an error, not a fallback.
+_named_version_file = os.environ.get('BUSCORE_VERSION_FILE')
+if _named_version_file is None:
+    VERSION_FILE = ROOT / 'scripts' / '_win_version_info.txt'
+else:
+    VERSION_FILE = Path(_named_version_file)
+    if not VERSION_FILE.is_file():
+        raise FileNotFoundError(f'BUSCORE_VERSION_FILE does not name a file: {_named_version_file!r}')
 
 a = Analysis(
     [str(ROOT / 'launcher.py')],
@@ -46,5 +57,5 @@ exe = EXE(
     codesign_identity=None,
     entitlements_file=None,
     icon=str(ROOT / 'core' / 'ui' / 'Logo.ico'),
-    version=str(ROOT / 'scripts' / '_win_version_info.txt'),
+    version=str(VERSION_FILE),
 )
