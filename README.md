@@ -80,14 +80,6 @@ https://buscore.ca/use-cases/laser-engraving-shop/?src=github_readme_usecase
 BUS Core focuses on operations and production costing.  
 It is not a full accounting system—and is not trying to be.
 
-## What Changed Since Laser Everything
-
-- Clearer Product / Recipe / Output Item language for the first setup path, with the recipe UI labeling the selected result as Output Product.
-- Better stock-out sale price guidance, including usual product price display and below-usual warnings.
-- Readable shortage messages for manufacturing and stock-out failures.
-- Manufacturing history labels such as `Run #6`.
-- Finance date presets for common recent, month, quarter, and year views.
-
 ## Product Direction
 
 Self-managed BUS Core includes the complete local workflows. For help with hosting, updates, backups, monitoring and support, [ask True Good Craft about Managed BUS](https://buscore.ca/managed-bus-inquiry). This is an inquiry for a separately scoped service. General production availability has not been announced.
@@ -174,12 +166,6 @@ Read [`AGENTS.md`](https://github.com/True-Good-Craft/TGC-BUS-Core/blob/main/AGE
 
 ---
 
-## Interface Gallery
-
-Screenshots are being refreshed for the current Product, Recipe and Manufacturing screens.
-
----
-
 ## Run with Docker
 
 ```bash
@@ -191,6 +177,10 @@ docker run -d --name bus-core -v bus_core_data:/data -p 127.0.0.1:8765:8765 ghcr
 ```
 
 Choose one method. Both examples use the same container name and port. Compose and the standalone command use separate named volumes, so switching methods can open an empty database.
+
+`docker compose up --build` builds from your local checkout. The `docker pull` command uses the published image. There, `latest` is the last Docker build the owner intentionally published, for a public release or an approved interim build, so it can lag `main`. Merging to `main` does not publish. Each publication is also tagged with its full commit SHA. Windows releases are published separately.
+
+Publishing does not update a running container. To update, pull the image and recreate the container with the same data volume.
 
 Open BUS Core using `http://localhost:8765` or `http://127.0.0.1:8765` (adjust the port if needed). Custom hostnames, machine names and LAN addresses receive HTTP 400, including for health checks. This applies to Windows and Docker.
 
@@ -314,7 +304,7 @@ BUS Core runs locally and does not require network access for normal use.
 - BUS Core does not overwrite the running EXE. After successful staging, the launcher can hand off on next start (after DB ownership lock) using configured verified launch policy.
 - Channel support exists in Core config for `stable`, `test`, `partner-3dque`, `lts-1.1`, and `security-hotfix`, but current release automation publishes the stable manifest lane only.
 - BUS Core has DB/app ownership locking to prevent two live owners of the same DB/app root.
-- Docker is a separate deployment lane. Docker Compose publishes the app to host loopback only by default; the container-internal Uvicorn bind remains `0.0.0.0` so Docker networking works. Current GHCR images are tagged `latest` and commit SHA only; there are no SemVer image tags, image signatures, SBOM/provenance artifacts, image scans, or formal Docker update policy yet.
+- Docker is a separate deployment lane. Docker Compose publishes the app to host loopback only by default; the container-internal Uvicorn bind remains `0.0.0.0` so Docker networking works. GHCR images are published manually, not on merge. They are tagged `latest` and the full commit SHA only; there are no SemVer image tags, image signatures, SBOM/provenance artifacts, image scans, or formal Docker update policy yet.
 - See [Release and deployment](https://github.com/True-Good-Craft/TGC-BUS-Core/blob/main/05_RELEASE_UPDATE_AND_DEPLOYMENT_FLOW.md) for build checks and publication boundaries.
 
 Note: Windows Defender or SmartScreen warnings may appear for new releases, especially when a binary is unsigned or has not yet built reputation.

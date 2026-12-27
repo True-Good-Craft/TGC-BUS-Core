@@ -59,7 +59,7 @@ Repository reads are allowed when they are within the task. The following requir
 - creating commits, branches, pull requests, tags, releases, or wiki updates;
 - pushing, publishing containers, uploading artifacts, deploying, migrating external state, or changing secrets.
 
-Never commit, push, create a PR, build, sign, tag, publish, deploy, migrate, or rotate secrets merely because a documentation edit was approved. A push to `main` can publish GHCR images, and wiki-path changes can publish the public wiki; both are separate external actions.
+Never commit, push, create a PR, build, sign, tag, publish, deploy, migrate, or rotate secrets merely because a documentation edit was approved. GHCR publication requires a separate manual owner dispatch on `main`. A push to `main` with wiki-path changes can publish the public wiki. Each publication requires its own authorization.
 
 Before any approved Windows build, read `05_RELEASE_UPDATE_AND_DEPLOYMENT_FLOW.md`: the governed gate may access package indexes and run local launch smoke, its build implementation replaces existing `build/` and `dist/`, and release mode accesses the certificate provider and timestamp service. Record an explicit prior-artifact preserve/discard decision. Release-mirror publication is ordered rather than transactional, so partial external state and any reconciliation require separate owner approval.
 

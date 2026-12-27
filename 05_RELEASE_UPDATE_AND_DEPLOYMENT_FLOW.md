@@ -41,7 +41,7 @@ The Windows build probes pywin32 tray bindings and PyInstaller. BUS-Core.spec em
 | Canonical signed public release candidate (ZIP) | Canonical | `scripts/build_core.ps1 -Release`, then separately approved external publication | `dist/BUS-Core-<VERSION>.zip`; release mode signs/verifies before bundling, while publication remains outside the build script |
 | Windows version metadata file | Build-written mirror, not a version authority | `scripts/build_core.ps1` (defaults to `VERSION`; an explicit override can differ) | `scripts/_win_version_info.txt` |
 | Bundled UI/license assets | Canonical | `BUS-Core.spec` | Embedded in PyInstaller artifact |
-| Docker image | Canonical | `Dockerfile`, `.github/workflows/publish-image.yml` | GHCR tags `latest` and `:<sha>` |
+| Docker image | Canonical | `Dockerfile`, `.github/workflows/publish-image.yml` | GHCR tags `latest` and `:<sha>`, by [manual owner publication](#docker-image-publication) only |
 | Container runtime | Canonical | `docker-compose.yml` | Publishes `127.0.0.1:8765:8765` by default, persists `/data/app.db` |
 
 ## Observed Release Flow
@@ -66,7 +66,7 @@ The Windows build probes pywin32 tray bindings and PyInstaller. BUS-Core.spec em
 17. The signed manifest is uploaded in place to R2 as `manifest/core/stable.json`. Lighthouse serves/proxies that manifest, but Lighthouse does not own signing authority; the GitHub Actions release workflow does.
 18. `.github/workflows/publish-image.yml` remains a separate container-publish workflow and does not govern Windows release/update version authority.
 
-Release-mirror publication is not atomic: the versioned R2 release asset is uploaded before manifest signing/verification and stable-manifest overwrite. A later failure can leave a partial external mutation requiring separately approved reconciliation. Manual release-mirror dispatch is a publishing mutation, not a diagnostic or harmless backfill: it uses current default-branch tooling, uploads release content to R2, and can repoint the stable manifest to an older requested tag. It requires explicit owner approval. Any push to `main` also triggers GHCR publication, including documentation-only pushes; qualifying wiki-path changes pushed to `main` trigger public wiki publication through `.github/workflows/publish-wiki.yml`.
+Release-mirror publication is not atomic: the versioned R2 release asset is uploaded before manifest signing/verification and stable-manifest overwrite. A later failure can leave a partial external mutation requiring separately approved reconciliation. Manual release-mirror dispatch is a publishing mutation, not a diagnostic or harmless backfill: it uses current default-branch tooling, uploads release content to R2, and can repoint the stable manifest to an older requested tag. It requires explicit owner approval. A push to `main` does not publish a Docker image (see [Docker image publication](#docker-image-publication)); qualifying wiki-path changes pushed to `main` trigger public wiki publication through `.github/workflows/publish-wiki.yml`.
 
 ## Docker Deployment Boundary
 
@@ -77,6 +77,29 @@ Any non-loopback deployment requires explicit operator action, a clearly named o
 This flow is trustworthy to the extent that version authority is singular and machine-checked, release manifests are signed, and manual staging now fails closed on unsigned or untrusted manifest metadata. It is not yet a fully automated end-to-end updater, and the docs should not imply otherwise.
 
 Manifest compatibility is a release boundary for this bridge release: deployed clients must still find top-level `latest.version` and `latest.download.url`, while newer clients may additionally read additive metadata, `channels.<channel>` entries, and a top-level embedded `signature`. `channels.stable` should mirror top-level `latest` unless a release owner intentionally documents a divergence. The embedded signature covers deterministic canonical JSON of the manifest after removing top-level `signature`.
+
+### Docker image publication
+
+`.github/workflows/publish-image.yml`, shown in GitHub Actions as **Publish Docker image (latest)**, behaves as follows:
+
+- A pull request builds the image and publishes nothing.
+- A push or merge to `main` publishes nothing.
+- A manual run on `main` pushes `ghcr.io/true-good-craft/tgc-bus-core:latest` and `ghcr.io/true-good-craft/tgc-bus-core:<full commit SHA>`.
+
+`latest` is the last intentionally published Docker build and can lag `main`. Publish only for a public release or an explicitly approved interim build. Windows publication is independent.
+
+Before first use, set the repository Actions variable `BUS_CORE_DOCKER_PUBLISHER` to the owner's GitHub login. The account that started a run, and the account that reruns it, must both match.
+
+Owner procedure:
+
+1. Confirm that the intended commit is the head of `main`.
+2. Manually run **Publish Docker image (latest)** on `main`.
+3. Verify that `latest` and the commit SHA tag resolve to the same digest for that run.
+4. Record the run and the commit SHA.
+
+Do not rerun the publication run of an older release. A rerun publishes that run's commit again and moves `latest` back to it.
+
+Publication does not change any running installation. Operators pull the image and recreate the container separately, keeping the same persistent `/data` volume.
 
 ## Observed Update Check Flow
 

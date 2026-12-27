@@ -2,6 +2,25 @@
 
 ## [Unreleased]
 
+### Docker publication (1.4.4.20)
+- Pull requests build the image without publishing. Merging to main no longer updates GHCR.
+- The owner manually publishes latest and a commit SHA tag from main. Configure the repository Actions variable `BUS_CORE_DOCKER_PUBLISHER` with the owner's GitHub login before first use.
+
+### One shared UI contract audit (1.4.4.19)
+- Replaced the separate PowerShell and Bash audit rules with `scripts/ui_contract_audit.py`. `scripts/ui_contract_audit.ps1` and `scripts/ui_contract_audit.sh` keep their names and report path and are now wrappers. Python is required.
+- Exit codes are now `0` pass, `1` findings and `2` could not run. A missing or unreadable source no longer passes.
+- The Bash entry point now runs the auth endpoint containment check, and its payload-key check excludes only `token.js`, as the PowerShell audit did.
+- The report follows the PowerShell layout, lists the rules instead of search commands, sorts matches and keeps matched source text unaltered.
+- Added tests for the rules, both wrappers and containment. No rule or scanned folder was added; the structural guard, UI and CI are unchanged.
+- Application behavior and public version 1.4.4 are unchanged. Internal revision advanced from `1.4.4.18` to `1.4.4.19`.
+
+### Release documentation hygiene and drift checks (1.4.4.18)
+- Relabelled the second `Unreleased` heading in this file as historical development notes, keeping its contents, and removed the relative "Previous Release" label from 1.0.3.
+- Removed the outdated "What Changed Since Laser Everything" section, the screenshot-refresh notice and the then empty Interface Gallery heading from `README.md`.
+- Removed two redundant product version numbers from `SOT.md` prose and set its `Updated` date to the date of this edit. No application policy changed.
+- Added two read-only checks to `tests/test_version_drift.py`: outdated current `BUS Core vX.Y.Z` claims in `README.md` and `SOT.md`, and exactly one leading `Unreleased` heading in this file. Release headings are not compared with `VERSION`, and neither check says whether a version is published.
+- Application behavior and public version 1.4.4 are unchanged. Internal revision advanced from `1.4.4.17` to `1.4.4.18`.
+
 ### Public version synchronization (1.4.4.17)
 - Added `scripts/sync_version.py` with read-only `check` and `preview` modes and an explicit `apply` mode for the public version mirrors of `core/version.py` `VERSION`. It changes only stale values and writes nothing when a value is missing, repeated or malformed.
 - Added fixture tests, including one that checks the repository's own mirrors, so the full suite now fails on stale Windows `filevers` or `prodvers` values. Updated `SOT.md` §3.
@@ -414,10 +433,10 @@
 - Bumped `VERSION` from `1.0.3` to `1.0.4`
 - Bumped `INTERNAL_VERSION` from `1.0.3.3` to `1.0.4.0`
 
-## [1.0.3] - Previous Release
+## [1.0.3]
 - Bumped `VERSION` from `1.0.2` to `1.0.3`
 
-## [Unreleased]
+## Historical development notes
 
 ### Changed
 - Bumped `INTERNAL_VERSION` from `1.1.1.14` to `1.1.1.15` for the recovery UI entry-point patch without changing public `VERSION`.
