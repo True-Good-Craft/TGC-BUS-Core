@@ -104,16 +104,7 @@ def test_helpers_never_create_or_install_an_environment(name: str) -> None:
     assert ".venv\\Scripts\\python.exe" in code
 
 
-def _run_copy(tmp_path: Path, name: str, *args: str) -> tuple[subprocess.CompletedProcess[str], Path]:
-    """Run a helper from a disposable tree with no interpreter on PATH."""
-    tree = tmp_path / "tree"
-    (tree / "scripts").mkdir(parents=True)
-    shutil.copy2(REPO_ROOT / "scripts" / name, tree / "scripts" / name)
-    profile = tmp_path / "profile"
-    temp = tmp_path / "temp"
-    profile.mkdir()
-    temp.mkdir()
-
+def _isolated_windows_env(profile: Path, temp: Path) -> tuple[Path, dict[str, str]]:
     system32 = Path(os.environ["SystemRoot"]) / "System32"
     replaced = {"BUS_UI_DIR", "BUS_DB", "BUS_DEV", "BUSCORE_HOME", "PSMODULEPATH", "PYTHONPATH", "PATH"}
     env = {key: value for key, value in os.environ.items() if key.upper() not in replaced}
@@ -128,6 +119,20 @@ def _run_copy(tmp_path: Path, name: str, *args: str) -> tuple[subprocess.Complet
         PIP_DISABLE_PIP_VERSION_CHECK="1",
         UV_OFFLINE="1",
     )
+    return system32, env
+
+
+def _run_copy(tmp_path: Path, name: str, *args: str) -> tuple[subprocess.CompletedProcess[str], Path]:
+    """Run a helper from a disposable tree with no interpreter on PATH."""
+    tree = tmp_path / "tree"
+    (tree / "scripts").mkdir(parents=True)
+    shutil.copy2(REPO_ROOT / "scripts" / name, tree / "scripts" / name)
+    profile = tmp_path / "profile"
+    temp = tmp_path / "temp"
+    profile.mkdir()
+    temp.mkdir()
+
+    system32, env = _isolated_windows_env(profile, temp)
     result = subprocess.run(
         [
             str(system32 / "WindowsPowerShell" / "v1.0" / "powershell.exe"),
@@ -163,12 +168,10 @@ def test_launch_database_handoff(tmp_path: Path, case: str) -> None:
         '[IO.File]::WriteAllText($env:CAPTURE, $env:BUS_DB)\n'
         'exit 0\n', encoding="ascii",
     )
-    system32 = Path(os.environ["SystemRoot"]) / "System32"
+    system32, env = _isolated_windows_env(tmp_path, tmp_path)
     ps = system32 / "WindowsPowerShell/v1.0"
     capture = tmp_path / "selected.txt"
-    env = dict(SystemRoot=str(system32.parent), PATH=f"{system32};{ps}",
-               TEMP=str(tmp_path), TMP=str(tmp_path), USERPROFILE=str(tmp_path),
-               LOCALAPPDATA=str(tmp_path), APPDATA=str(tmp_path), CAPTURE=str(capture))
+    env["CAPTURE"] = str(capture)
     expected = tree / "data/app.db"
     args = ""
     if case != "default":
@@ -187,9 +190,11 @@ def test_launch_database_handoff(tmp_path: Path, case: str) -> None:
         f"& '.\\dev tree\\scripts\\launch.ps1'{args}; "
         "if ($env:BUS_DB -cne $before) { exit 9 }; exit $LASTEXITCODE"
     )
+    harness = tmp_path / "handoff.ps1"
+    harness.write_text(command, encoding="utf-8-sig")
     result = subprocess.run(
         [str(ps / "powershell.exe"), "-NoProfile", "-NonInteractive", "-ExecutionPolicy",
-         "Bypass", "-Command", command], cwd=tmp_path, env=env,
+         "Bypass", "-File", str(harness)], cwd=tmp_path, env=env,
         stdin=subprocess.DEVNULL, capture_output=True, text=True, errors="replace", timeout=60,
     )
     if case == "blocked":
@@ -303,14 +308,11 @@ def _run_launch_with_recorder(
         '[IO.File]::WriteAllText($env:CAPTURE, $env:BUS_DB)\n'
         'exit 0\n', encoding="ascii",
     )
-    system32 = Path(os.environ["SystemRoot"]) / "System32"
+    system32, env = _isolated_windows_env(tmp_path, tmp_path)
     ps = system32 / "WindowsPowerShell/v1.0"
-    env = dict(SystemRoot=str(system32.parent), PATH=f"{system32};{ps}",
-               TEMP=str(tmp_path), TMP=str(tmp_path), USERPROFILE=str(tmp_path),
-               LOCALAPPDATA=str(tmp_path), APPDATA=str(tmp_path),
-               PIP_NO_INDEX="1", PIP_DISABLE_PIP_VERSION_CHECK="1", UV_OFFLINE="1",
-               BUS_DB="inherited/db.sqlite",
-               CALLS=str(tmp_path / "calls.txt"), CAPTURE=str(tmp_path / "selected.txt"))
+    capture = tmp_path / "selected.txt"
+    env["CAPTURE"] = str(capture)
+    env.update(BUS_DB="inherited/db.sqlite", CALLS=str(tmp_path / "calls.txt"))
     command = (
         # Git is absent from this fixture's PATH. Avoid command discovery for the optional SPDX scan.
         "function git { return }; "
@@ -322,9 +324,11 @@ def _run_launch_with_recorder(
         "if ((& $watched) -cne $before) { Write-Output 'CALLER STATE CHANGED' }; "
         "exit $code"
     )
+    harness = tmp_path / "handoff.ps1"
+    harness.write_text(command, encoding="utf-8-sig")
     result = subprocess.run(
         [str(ps / "powershell.exe"), "-NoProfile", "-NonInteractive", "-ExecutionPolicy",
-         "Bypass", "-Command", command], cwd=tmp_path, env=env, stdin=subprocess.DEVNULL,
+         "Bypass", "-File", str(harness)], cwd=tmp_path, env=env, stdin=subprocess.DEVNULL,
         capture_output=True, text=True, errors="replace", timeout=60,
     )
     return result, tree

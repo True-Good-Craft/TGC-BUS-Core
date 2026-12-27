@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+### Windows fixture environment (1.4.4.39)
+- Run launcher recorder tests from temporary PowerShell files with the same Windows environment isolation as the missing-environment tests. Retain all checks and timeout bounds.
+
 ### Windows launcher test stability (1.4.4.38)
 - Isolate the optional Git scan in the disposable launcher fixtures. Close standard input and use the same bounded Windows startup timeout across cases. Database and launcher assertions are unchanged.
 
