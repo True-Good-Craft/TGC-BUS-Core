@@ -2,6 +2,10 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 from __future__ import annotations
 
+import pytest
+
+pytestmark = pytest.mark.api
+
 
 def test_openapi_schema_returns_200_and_has_unique_operation_ids(bus_client):
     response = bus_client["client"].get("/openapi.json")

@@ -1,15 +1,8 @@
 # 04_SECURITY_TRUST_AND_OPERATIONS
 
-- Document purpose: Fast trust, auth, enforcement, sensitive-operation, and audit reference for BUS Core, treating trust as a product requirement as well as a security concern.
-- Primary authority basis: `core/api/http.py`, `core/api/security.py`, `core/api/routes/telemetry.py`, `core/telemetry/client.py`, `tgc/security.py`, `tgc/tokens.py`, `core/policy/*`, `core/secrets/manager.py`, `core/utils/export.py`, `core/services/capabilities/registry.py`, `core/runtime/manifest_trust.py`, `core/runtime/manifest_keys.py`, `pyproject.toml`, `SECURITY.md`, `docs/security/remediation_audit_log.md`.
-- Best use: Determine who can do what, where enforcement happens, and which trust splits remain live in code.
-- Refresh triggers: Session/auth changes, route guard changes, telemetry consent/delivery changes, write-policy changes, secrets handling changes, backup/import flow changes, provider integration changes, manifest-signing changes.
-- Highest-risk drift areas: Split token authority, public-update-check assumptions, telemetry status/display drift, future route-local guard drift, Docker/LAN exposure drift, optional owner-policy enforcement, remaining release/Docker artifact governance gaps, and license/manifest mismatch.
-- Key dependent files / modules: `core/api/http.py`, `core/api/security.py`, `core/api/routes/telemetry.py`, `core/telemetry/client.py`, `tgc/security.py`, `tgc/state.py`, `tgc/tokens.py`, `core/policy/guard.py`, `core/secrets/manager.py`, `core/utils/export.py`, `core/services/capabilities/registry.py`, `core/runtime/manifest_trust.py`, `core/runtime/manifest_keys.py`.
+Trace request guards through `core/api/security.py`, `tgc/security.py` and `core/policy/guard.py`. See the [remediation log](docs/security/remediation_audit_log.md) for security changes. [HTTP contracts](API_CONTRACT.md) specify individual requests and errors. [State ownership](03_DATA_CONFIG_AND_STATE_MODEL.md) covers persisted records. Follow [Operations](OPERATIONS.md) before diagnostics.
 
-## Trust and Enforcement Matrix
-
-Core trust is not only about preventing compromise. It is also about preserving operator certainty: no surprise lock-in, no hidden cloud dependency, no ambiguous auth boundary, and no silent shift in who owns the canonical business logic or durable state.
+Core must remain usable locally without a hidden cloud dependency. Access controls must preserve customer ownership of business logic and durable state.
 
 ## Static-analysis governance overlay
 
@@ -32,6 +25,8 @@ Core trust is not only about preventing compromise. It is also about preserving 
 - Logs must not include secrets, tokens, raw DB URLs, passwords, or full sensitive paths from these handlers.
 - Security, auth, write, restore, and update failures must not be silently ignored unless the failure is explicitly non-critical cleanup or an already-missing resource condition.
 
+## Trust and Enforcement Matrix
+
 | Concern | Status | Enforced by | Scope | Notes |
 | --- | --- | --- | --- | --- |
 | Session gate for non-public routes | Canonical claimed/unclaimed gate | `session_guard` middleware | Broad route surface | Zero users preserves legacy local `bus_session`; one or more users requires valid DB-backed `bus_auth_session` for protected routes. Exact `GET /app/update/check` is an intentional public exception. |
@@ -44,7 +39,7 @@ Core trust is not only about preventing compromise. It is also about preserving 
 | Security tooling evidence | Canonical | `.github/workflows/security-audit.yml`, `SECURITY.md` | CI security checks | Bandit includes application and fuzz source with Medium/High findings blocking CI; hash-locked Linux/Windows runtime, test, and fuzz dependency audits are blocking. |
 | Docker default network exposure | Canonical | `docker-compose.yml` | Host-published container port | Default Compose binding is `127.0.0.1:8765:8765`. Container-internal `0.0.0.0` is retained for Docker runtime behavior, but host exposure must stay loopback-only by default. |
 | Update manifest validation | Canonical public non-staging discovery | `core/services/update.py`, `core/api/routes/update.py` | `GET /app/update/check` | URL/content-type/size/SemVer, channel selection, supported manifest-shape, optional signed-manifest unwrapping, and optional declared metadata validation. Unsigned discovery compatibility remains; a performed check changes request/external evidence, and every performed check while the reported flag is false retries its best-effort config write. |
-| Optional product telemetry | Canonical consent/transport boundary with event-set drift | `core/telemetry/client.py`, `core/api/routes/telemetry.py` | Fixed Lighthouse HTTPS POST plus local state/status/preference | Strict payload schema, exact acknowledgement, bounded trigger-driven retry, and fail-open local operation. The code allowlist includes four repeatable restore/import outcomes outside the current SOT-authorized set; `BUS_DEV` is not a suppression control. |
+| Optional product telemetry | Canonical consent/transport boundary | `core/telemetry/client.py`, `core/api/routes/telemetry.py` | Fixed Lighthouse HTTPS POST plus local state/status/preference | Strict payload schema, exact acknowledgement, bounded trigger-driven retry, and fail-open local operation. The code allowlist includes four repeatable restore/import outcomes authorized by SOT §10; `BUS_DEV` is not a suppression control. |
 | Manual update staging endpoint | Canonical | `core/api/routes/update.py`, `core/services/update_stage.py` | `POST /app/update/stage` | Session-authenticated and write-gated; runs trusted staging only when user clicks Update. |
 | Manifest authenticity enforcement | Canonical for staging | `core/runtime/manifest_trust.py`, `core/runtime/manifest_keys.py`, `core/api/routes/update.py`, release mirror workflow | Manifest metadata used by staging | Ed25519 verification and embedded signatures exist; production public key `bus-core-prod-ed25519-2026-04-25` is pinned. `/app/update/stage` requires a trusted signed manifest; public non-staging discovery retains unsigned compatibility. |
 | Claimed owner identity model | Global gate, permissions, backend management, and UI flow implemented | `core/api/http.py`, `core/api/routes/auth.py`, `core/api/routes/users.py`, `core/auth/dependencies.py`, `core/auth/management.py`, `core/appdb/models_auth.py`, `core/ui/app.js`, `core/ui/js/auth.js`, `core/ui/js/auth-ui.js`, `core/ui/js/security.js`, low-level `core/auth/*` helpers | User accounts, roles, permissions, sessions, recovery-code hashes, audit events, and frontend claim/login/security management | `/auth/state`, `/auth/setup-owner`, `/auth/login`, `/auth/logout`, `/auth/me`, `/app/users`, `/app/roles`, `/app/sessions`, and `/app/audit` exist. The SPA calls `/auth/state` before protected app mount, preserves unclaimed local mode, shows login before normal screens in claimed mode without a current session, and exposes `#/security` management controls according to current-user permissions. Backend route-local permissions remain authoritative. |
@@ -105,8 +100,6 @@ This is the core trust boundary as implemented today: local runtime first, bound
 
 ### Claimed/unclaimed account model
 
-Phase 3 implemented the global claimed-mode gate. Phase 4 implemented route-local permission checks for covered protected route families. Phase 5 implements user, role, session, and audit management routes. Phase 6 adds the frontend claim/login/logout/current-user/Security management flow on top of those APIs without changing backend auth authority. Phase 7 hardening confirms bootstrap/public surfaces, session/cookie safety, permission boundaries, owner invariants, UI storage posture, and guard-script coverage. Release-blocker hardening adds owner recovery, recovery-code regeneration, DB-backed recovery rate limiting, explicit session idle/max-age enforcement, frontend permission resync, and duplicate OpenAPI operation-ID cleanup. The recovery UI patch exposes the existing recovery backend from login and Security management without changing claimed-mode authority.
-
 | Mode | Trigger | Required behavior |
 | --- | --- | --- |
 | Unclaimed mode | Canonical auth user table has zero users | BUS Core remains usable in current local-first/simple mode; legacy `/session/token` / `bus_session` compatibility remains valid for protected routes; first-run/account setup is not mandatory; no default usable admin exists. |
@@ -120,13 +113,10 @@ Iron-grip invariants for claimed mode and follow-on user management:
 - Claimed `bus_auth_session` rows are rejected when revoked, past `expires_at`, older than 30 days from creation, or idle for more than 12 hours. Valid sessions touch `last_seen_at` only after the configured touch interval; re-authentication creates a fresh session rather than using refresh tokens.
 - User/account state must be DB-backed canonical state: users, roles, sessions, recovery-code hashes, and audit events. UI `localStorage` is convenience only and cannot become auth authority.
 - The SPA may display claim/login/logout/recovery/current-user and hide navigation or Security controls based on current-user permissions, but that hiding is operator convenience only. It must not store passwords, recovery codes, session tokens, or permission authority in `localStorage` or `sessionStorage`. Security UI management actions that can affect permissions, sessions, or recovery codes must re-fetch auth state so current-user navigation/actions update without reload; `401` returns show login and `403` returns show a permission state.
-- Once claimed, BUS Core prevents disabling the last enabled owner, deleting the last enabled owner when a delete route exists, or removing owner role/authority from the last enabled owner. Phase 5 centralizes this in `core.auth.management.assert_not_last_enabled_owner()`.
-- Backend permission checks are the security boundary. Covered protected routes use explicit dependencies such as `require_permission("inventory.read")` and `require_permission("inventory.write")`; UI hiding/showing buttons is convenience only.
-
-Phase 4 route-local permission coverage includes inventory/items, ledger/stock, recipes, manufacturing, vendors/contacts, finance, logs, config/update-stage/system, backup/import/export, settings/google, settings/reader, policy, plans, plugins, local path/open, restart, capabilities, and transparency routes. Exact `GET /app/update/check` is separately and intentionally public. Reader, organizer, provider catalog/index, and drive scan routes remain deferred pending a distinct provider/catalog permission vocabulary.
-- Phase 5 route-local permission coverage adds `/app/users`, `/app/roles`, `/app/sessions`, and `/app/audit`. User/session mutations retain write gates; session and audit payloads must not expose raw session tokens, session hashes, password hashes, recovery codes, or secret values.
-- Phase 6 UI coverage adds `/auth/state` boot gating, owner setup/recovery-code display, login/logout, current-user chrome, and `#/security` user/session/audit management views. Unclaimed mode must not force setup, and claimed mode without a session must show login before normal app screens or protected `/app/*` calls.
-- Phase 7 hardening keeps the UI contract audit active for forbidden quoted legacy endpoints, legacy endpoint tokens, finance legacy fields, and canonical endpoint containment. Narrow allowlists cover only known compatibility code: the imperial-unit wrapper in `core/ui/js/token.js` and the recipe unit label in `core/ui/js/cards/recipes.js`.
+- `core.auth.management.assert_not_last_enabled_owner()` prevents disabling, deleting or stripping the role of the last enabled owner.
+- Backend `require_permission(...)` dependencies enforce access. See [the route index](02_API_AND_UI_CONTRACT_MAP.md) for coverage. Exact `GET /app/update/check` is public. Reader, organizer, provider catalog/index and drive scans still lack a dedicated permission vocabulary.
+- User and session mutations retain write gates. Session and audit responses must exclude tokens, hashes, recovery codes and secrets.
+- The SPA checks `/auth/state` before protected screens and calls. Setup stays optional while unclaimed. Claimed users without a session see login. The [UI audit rules](02_API_AND_UI_CONTRACT_MAP.md#freeze-notes) cover legacy calls and client containment.
 - Recovery codes must be generated as one-time codes, shown once, stored only as hashes, single-use, and audited when used. `/auth/recover` returns generic failure for wrong username, wrong/used code, and lockout states; successful recovery burns the code, resets the password under current password policy, revokes active sessions, requires login afterward, and writes `auth.recovery_used` without secret detail. Failed recovery attempts are DB-backed and limited to 5 failures per normalized username/client window with a 15-minute lockout. Printed recovery codes do not expire after 15 minutes; they remain valid until used or regenerated.
 - Recovery-code regeneration requires claimed `users.manage` authority, invalidates unused old codes, returns new plaintext codes once, stores only hashes, and writes `auth.recovery_codes_regenerated` without plaintext code detail.
 - The login UI includes a recovery entry point that calls `/auth/recover`, validates password confirmation client-side, shows generic failure text for backend errors, and returns to login after reset. The Security UI includes a recovery-code regeneration action for suitable users, warns before invalidating unused old codes, displays new codes once, and clears the displayed codes after confirmation.
@@ -139,8 +129,8 @@ Sensitive claimed-mode audit events now include owner setup, login success/failu
 
 | Route family | Status | Route-local guard pattern |
 | --- | --- | --- |
-| Items, vendors/contacts, recipes, system state, canonical manufacture | Canonical | Explicit token deps; writes also use write gate and owner commit. |
-| Ledger, finance, config, update stage, telemetry status/preference, and app-log routes | Canonical current contracts | Protected reads carry explicit token/permission deps and sensitive mutations carry current write gates. Telemetry preference currently uses `settings.read` and deliberately bypasses the business write gate. Owner commit was not added where existing domain policy did not already require it. |
+| Items, vendors/contacts, recipes, direct job/job-line/job-event/job-status routes, system state, canonical manufacture | Canonical | Explicit token/permission deps; writes also use write gate and owner commit. |
+| Invoices, `POST /app/jobs/{job_id}/invoice`, ledger, finance, config, update stage, telemetry status/preference, and app-log routes | Canonical current contracts | Protected reads carry explicit token/permission deps and sensitive mutations carry current write gates (`POST /app/jobs/{job_id}/invoice` currently uses `jobs.write` without `invoices.write` or owner commit). Telemetry preference uses `settings.manage` and deliberately bypasses the business write gate. Owner commit was not added where existing domain policy did not already require it. |
 | Exact `GET /app/update/check` | Canonical public exception | No token/permission dependency. Non-staging discovery is still evidence-mutating and must not be used as a passive probe. |
 | `/app/db/*`, `/settings/*`, `/plans*`, `/plugins*`, `/probe`, `/capabilities`, `/logs`, local path ops | Canonical | Protected router applies token dependency; many writes also require write gate. |
 | Transaction stubs and older direct routes not yet consolidated into domain routers | Drifted | Global middleware still protects non-public paths, but route-local dependency coverage is not yet uniform across the whole app. |
@@ -153,14 +143,17 @@ Sensitive claimed-mode audit events now include owner setup, login success/failu
 | DB import preview | Canonical | `POST /app/db/import/preview` | Protected router + `require_writes` | File path must stay under exports dir. |
 | DB import commit / restore | Canonical | `POST /app/db/import/commit`, `core/utils/export.py`, `core/backup/restore_commit.py` | Protected router + `require_writes` | Enters maintenance mode, stops indexer, swaps DB, archives journals, writes audit line. |
 | Start fresh shop | Canonical | `POST /app/system/start-fresh` | Explicit token + `require_writes` + claimed-owner password confirmation (`409` if omitted/invalid) | Snapshots existing non-empty prod DB before recreating prod DB and flipping bus mode to prod. |
-| Item writes | Canonical | `/app/items` `POST|PUT|DELETE` | Explicit token + `require_writes` + owner commit | Delete can archive instead of hard-delete. |
+| Item writes | Canonical | `/app/items` `POST\|PUT\|DELETE` | Explicit token + `require_writes` + owner commit | Delete can archive instead of hard-delete. |
 | Vendor/contact writes | Canonical | `/app/vendors*`, `/app/contacts*` | Explicit token + write access + owner commit | Shared-table mutation surface. |
 | Recipe writes | Canonical | `/app/recipes*` mutations | Explicit token + `require_writes` + owner commit | Also appends journal entries. |
-| Manufacturing run | Canonical | `POST /app/manufacture` | Explicit token + `require_writes` + owner commit | Writes manufacturing run + journals. |
+| Manufacturing run | Canonical | `POST /app/manufacture` | Explicit token + `manufacturing.run` + `require_writes` + owner commit | Writes manufacturing run + journals. |
+| Job writes | Canonical | `/app/jobs*` (`POST\|PATCH\|DELETE` excluding `/invoice`) | Explicit token + `jobs.write` + `require_writes` + owner commit | Mutates `jobs`, `job_lines`, and `job_events` only; transition to `done` evaluates one-time `first_job_completed` telemetry milestone. |
+| Job-to-invoice handoff | Canonical current contract | `POST /app/jobs/{job_id}/invoice` | Explicit token + `jobs.write` + `require_writes` (no `invoices.write`, no owner commit) | Delegates to `create_invoice_from_job`; idempotently returns existing active invoice or creates draft invoice + lines. |
+| Invoice writes | Canonical | `/app/invoices*` (`POST\|PATCH\|DELETE`) | Explicit token + `invoices.write` + `require_writes` | Owner commit is not part of this domain policy; `mark-paid` creates one invoice-linked sale `CashEvent`. |
 | Ledger mutations | Canonical | `/app/purchase`, `/app/stock/in`, `/app/stock/out`, `/app/consume`, `/app/adjust` | Explicit token + `require_writes` | Owner commit is not currently part of this domain policy. |
 | Finance mutations | Canonical | `/app/finance/expense`, `/app/finance/refund` | Explicit token + `require_writes` | Owner commit is not currently part of this domain policy. |
 | Config and policy writes | Canonical | `/app/config`, `/policy`, `/settings/google`, `/settings/reader`, `/plans*`, `/plugins/{pid}/enable` | `/app/config` has explicit token + `require_writes`; other admin routes are protected router + write gate where applicable | Owner commit is not universal across these admin writes. |
-| Telemetry preference | Canonical current contract | `POST /app/telemetry/preference` | Session + `settings.read`; intentionally no business write gate | Writes consent/config. Enable attempts eligible startup milestone emission; disable blocks new emits/new flush starts and best-effort clears pending/dead-letter contents while cumulative state remains, without cancelling an already in-flight request. |
+| Telemetry preference | Canonical current contract | `POST /app/telemetry/preference` | Session + `settings.manage`; intentionally no business write gate | Writes consent/config. Enable attempts eligible startup milestone emission; disable blocks new emits/new flush starts and best-effort clears pending/dead-letter contents while cumulative state remains, without cancelling an already in-flight request. |
 | Open local path / restart server | Canonical | `/open/local`, `/server/restart` | Protected router + `require_writes` | Performs OS-visible side effects. |
 
 ### Path and subprocess boundaries
@@ -180,7 +173,7 @@ Sensitive claimed-mode audit events now include owner setup, login success/failu
 | Organizer plan routes | Canonical | `core/organizer/api.py` | Generates file-operation plans only under allowed roots. |
 | Plugin broker and transforms | Canonical | `core/runtime/core_alpha.py`, `core/api/http.py` | Runs provider probes and transform proposals; Windows plugin-host sandbox check exists. |
 | Update manifest/artifact hosts | Canonical optional integration | `core/services/update.py`, `core/services/update_stage.py` | Discovery fetches configured manifest; guarded manual stage re-fetches trusted metadata and downloads the declared artifact for verification/staging. |
-| Lighthouse product telemetry | Canonical transport with event-set drift | `core/telemetry/client.py` | Unauthenticated HTTPS JSON POST to the immutable endpoint after effective consent; exact acknowledgement required. No business-content fields or persistent installation ID. The restore/import event-set conflict remains blocked for owner decision. |
+| Lighthouse product telemetry | Canonical transport | `core/telemetry/client.py` | Unauthenticated HTTPS JSON POST to the immutable endpoint after effective consent; exact acknowledgement required. No business-content fields or persistent installation ID. Restore attempts, completions and import results can repeat. |
 | Manifest signing key | Operational secret | GitHub secret `BUSCORE_MANIFEST_SIGNING_PRIVATE_KEY` | Private Ed25519 signing key must never be committed. Public key is pinned in Core and is safe to commit. |
 
 ## Logs and audit surfaces
@@ -214,9 +207,8 @@ Sensitive claimed-mode audit events now include owner setup, login success/failu
 
 ## Evidence-backed findings
 
-- Narrowed drift: `core.api.http` now owns validator authority, but runtime token state still spans `AppState.tokens`, global `SESSION_TOKEN`, and a token file.
-- Canonical: scoped ledger, finance, config, update-stage, telemetry status/preference, and app-log routes carry the documented route-local dependencies, and sensitive business mutations carry current write gates. Exact update-check GET remains intentionally public.
-- Canonical: browser CORS is restricted to explicit loopback origins (`http://127.0.0.1:8765`, `http://localhost:8765`) with explicit methods/headers; wildcard CORS is not part of the default local-first runtime.
+- The [session authorities](#authorities) distinguish the runtime validator from its mirrors. The [enforcement matrix](#trust-and-enforcement-matrix) summarizes guard exceptions.
+- CORS permits explicit loopback origins (`http://127.0.0.1:8765`, `http://localhost:8765`) with explicit methods and headers. Wildcard CORS is outside the default runtime.
 - Canonical: `.github/workflows/security-audit.yml` provides repeatable Bandit and dependency-audit evidence. Bandit Medium/High findings block CI; hash-locked Linux/Windows runtime, test, and fuzz dependency audits are blocking.
 - Canonical: `core/services/capabilities/registry.py` includes `AGPL-3.0-or-later` license metadata inside the signed manifest payload prior to HMAC calculation, matching the repository-wide `AGPL-3.0-or-later` license.
 - Canonical: legacy alternate `/session/token` surfaces (`app.py`, `tgc/http.py`) were removed; `core/api/http.py` is the only supported bootstrap route.
@@ -225,13 +217,7 @@ Sensitive claimed-mode audit events now include owner setup, login success/failu
 - Canonical: update manifest fetch blocks localhost and literal private/loopback/link-local/unspecified IP hosts, rejects redirects, caps response size, validates allowed channel selection, and validates supported manifest shapes.
 - Canonical: manifest authenticity support exists with Ed25519 canonical JSON verification, envelope support, backward-compatible embedded top-level signatures, and a pinned production public key. Release publication signs manifests before upload, and `/app/update/stage` now requires trusted signed manifests before artifact staging.
 - Canonical declared-metadata boundary: optional artifact metadata is validated for shape and retained internally as manifest-provided values by `ManifestRelease`; guarded staging uses the trusted hash/size fields while other declared fields remain non-executing metadata.
-- Canonical: `/app/update/check` is public non-staging discovery with unsigned compatibility and documented evidence side effects, while manual `POST /app/update/stage` requires a trusted signed manifest and performs trusted staging behind auth, `updates.stage`, and write-gate controls.
-
-The current security posture is therefore trustworthy in some important local-first ways, but not yet fully consolidated. The right documentation posture is honesty about remaining auth, config, and release-validation drift rather than overstating cleanliness.
-
-## Limited-confidence inference
-
-- The repository appears to be mid-consolidation between older and newer auth/write-governance approaches, but the exact intended end-state is not determined from repository evidence.
+- [Update flow](05_RELEASE_UPDATE_AND_DEPLOYMENT_FLOW.md#observed-update-check-flow) distinguishes evidence-changing public discovery from signed, permission-gated staging.
 
 ## Freeze Notes
 

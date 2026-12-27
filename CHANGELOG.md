@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+### Public version synchronization (1.4.4.17)
+- Added `scripts/sync_version.py` with read-only `check` and `preview` modes and an explicit `apply` mode for the public version mirrors of `core/version.py` `VERSION`. It changes only stale values and writes nothing when a value is missing, repeated or malformed.
+- Added fixture tests, including one that checks the repository's own mirrors, so the full suite now fails on stale Windows `filevers` or `prodvers` values. Updated `SOT.md` §3.
+- Mirror values, validators, workflows, build scripts and application behavior are unchanged. Public version remains 1.4.4. Internal revision advanced from `1.4.4.16` to `1.4.4.17`.
+
+### Version authority documentation (1.4.4.16)
+- Documented `core/version.py` as the sole version authority, the `.0` start for each new public version, the public version mirrors and their checks, and the Windows version metadata file as a build-written mirror.
+- Documentation only. Mirrors, checks, workflows and application behavior are unchanged. Public version remains 1.4.4. Internal revision advanced from `1.4.4.15` to `1.4.4.16`.
+
 ### Pin-only update trace exception (1.4.4.15)
 - The change-trace guard no longer requires a changelog entry or internal revision advance when every changed path is a pure version-pin update: job-step `uses:` pins in `ci.yml` and `governance-guard.yml`, and exact `[build-system] requires` pins in `pyproject.toml`, each advancing within the same major. Mixed, ambiguous or structural changes and all other files follow the existing rules. Author identity is not used.
 - Test layers: text-matching rules are unit tests of the guard's own functions (`tests/test_validate_change_trace_pins.py`); eligibility, Git states and the wiring to those rules are tested end to end in disposable repositories.
@@ -11,6 +20,66 @@
 - The change-trace guard now compares `INTERNAL_VERSION` values. A code or control-surface change fails unless the revision is numerically greater than the baseline, so an unchanged, lower or comment-only edit of `core/version.py` no longer passes. Both paths of a moved file count.
 - Both version guards read the values without executing the file, reject missing, duplicate, malformed or unreadable assignments, and require `INTERNAL_VERSION` to extend `VERSION`.
 - Added behaviour tests on disposable Git repositories and updated `SOT.md` §3. Application behavior and public version 1.4.4 remain unchanged. Internal revision advanced from `1.4.4.13` to `1.4.4.14`.
+
+### Local test selection and security checks (1.4.4.13)
+- Documented risk-based local checks and added an advisory path-based test selector with a full-suite fallback for unknown coverage. Existing smoke classifications and release gates remain in place.
+- Consolidated Bandit reporting and enforcement into one scan. Low findings remain visible. Medium and High findings, invalid results and scan errors block the check. Dependency audits are unchanged.
+- Added unit coverage for both scripts. Application behavior, fixture isolation and public version 1.4.4 remain unchanged.
+
+### Smoke test classification reconciliation (1.4.4.12)
+- Reclassified the two genuine representative end-to-end pytest capability workflows (`tests/smoke/test_lazorallthecore_workflow.py::test_lazorallthecore_first_workflow_smoke` and `tests/backup/test_smoke_backup_restore.py::test_export_preview_commit_restores_and_archives`) from `integration` to `smoke`, retaining `integration` on ORM-seeded manufacturing persistence checks (`tests/smoke/test_manufacturing_flow.py`) and the `#`-character URI path regression (`tests/backup/test_smoke_backup_restore.py::test_export_preview_commit_handles_uri_reserved_appdata_path`) and keeping static smoke-script checks (`tests/test_smoke_isolation_contract.py`) as `unit`.
+- Updated `docs/TESTING_POLICY.md`, `SOT.md` §§3 and 11, `tests/RUNNING_TESTS.md`, and `tests/TEST_PLAN.md` to distinguish `integration`, in-process `pytest.mark.smoke`, out-of-process isolated source smoke (`scripts/smoke_isolated.ps1`), and packaged executable launch smoke (`Assert-LaunchSmoke`), preserving advisory marker status and unchanged CI/release gates.
+- No test assertions, test IDs, fixture behavior, smoke harnesses, or application behavior changed. Internal revision advanced from `1.4.4.11` to `1.4.4.12`. Public version remains `1.4.4`.
+
+### Test classification (1.4.4.11)
+- Added primary pytest categories to 52 previously unmarked files under `tests/` and `core/adapters/fs/test_provider_paths.py`. Mixed modules use per-test markers. Updated the testing policy and SOT §3 to preserve risk-based selection and full CI coverage.
+- No test assertions, fixture behavior, smoke classifications or application behavior changed. Internal revision advanced from `1.4.4.10` to `1.4.4.11`. Public version remains `1.4.4`.
+
+### Telemetry consent and disclosures (1.4.4.10)
+- Retained and authorized the four repeatable restore/import events. Updated the first-run and Settings disclosures, packaged privacy notice and document checks. Opt-out blocks new emissions and flush starts. Cleanup is best effort and an active batch can continue.
+- Claimed users need `settings.manage` to change the installation preference. Status remains readable with `settings.read`. Authorized opt-out and unclaimed access remain available with business writes disabled. General Settings saves no longer submit the preference. Disclosure failures are visible.
+- Updated SOT §§7 and 10, the API and architecture references, operator guidance and regression tests. Internal revision advanced from `1.4.4.9` to `1.4.4.10`. Public version remains `1.4.4`.
+
+### Public documentation alignment (1.4.4.9)
+- Updated `README.md` for packaged and source Windows setup, persistent Docker storage, account setup, job and invoice boundaries, backups and separate update/telemetry controls.
+- Aligned `SECURITY.md` with local access and CI audit coverage and `CONTRIBUTING.md` with the task-specific reading policy. No runtime, legal document or external service changes.
+- Advanced the internal revision from `1.4.4.8` to `1.4.4.9`. Public version remains `1.4.4`.
+
+### Task-specific reading policy (1.4.4.8)
+- Updated `AGENTS.md` §2 to route work by domain and linked it from `SOT.md` §3. Agents combine relevant sections for cross-domain work and expand their reading when scope changes. Full diagnostic and Windows build prerequisites, authority order, approval gates and conflict handling remain in force.
+- Advanced the internal revision from `1.4.4.7` to `1.4.4.8`. Public version remains `1.4.4`. No application behavior change.
+
+### Architecture map consolidation (1.4.4.7)
+- Made `01_SYSTEM_MAP.md` the navigation index for runtime components, state, enforcement and delivery. Consolidated repeated auth descriptions in maps 03 and 04, moved the enforcement table under its own heading and separated cache verification stages from publication rules in map 05.
+- Kept the A05 API contract and route index, domain rules, reading requirements and document checks unchanged. Internal revision advanced from `1.4.4.6` to `1.4.4.7`. Public version remains `1.4.4`. No behavior change.
+
+### API contract reconciliation (1.4.4.6)
+- Reconciled 162 distinct application method/path pairs in `API_CONTRACT.md` and `02_API_AND_UI_CONTRACT_MAP.md`. Separated detailed contracts from route and SPA discovery, including authentication, account management, finance CSV export and compatibility routes. Preserved the ten Jobs contracts.
+- Aligned the API references in `01_SYSTEM_MAP.md` and `05_RELEASE_UPDATE_AND_DEPLOYMENT_FLOW.md`. Recorded registration order, legacy inventory, operational permission and export date risks for independent review.
+- Advanced `INTERNAL_VERSION` from `1.4.4.5` to `1.4.4.6`. Public `VERSION` remains `1.4.4`. No behavior change.
+
+### Jobs authority and transaction governance (1.4.4.5)
+- Updated `SOT.md` Section 6 to establish explicit route-or-domain-service transaction ownership and subordinate helper composability (D6), recording verified owners alongside pre-commit `inventory.jsonl`, implicit rollback, and concurrent sequence/payment handling discrepancies.
+- Documented implemented Jobs work-commitment authority, lifecycle/quantity invariants, read-only Home Jobs Pressure boundaries, and unapproved implementation discrepancies (D1–D5, D7–D8) in `SOT.md` Section 9, all 10 `/app/jobs*` endpoints in `API_CONTRACT.md`, and synchronized index entries across `01_SYSTEM_MAP.md`–`04_SECURITY_TRUST_AND_OPERATIONS.md`.
+- Archived `docs/plans/JOB_TRACKING_RESEARCH_AND_IMPLEMENTATION_PLAN.md` to `docs/history/JOB_TRACKING_RESEARCH_AND_IMPLEMENTATION_PLAN.md` with a non-authoritative provenance header preserving historical research, unimplemented Phases 3–6, and original proposals verbatim.
+- Bumped `INTERNAL_VERSION` from `1.4.4.4` to `1.4.4.5`; public `VERSION` remains `1.4.4` and runtime behavior is unchanged.
+
+### Internal SOT consolidation (1.4.4.4)
+- Established sequential top-level section numbering (`1`–`14`) in `SOT.md`, resolving the duplicate Section 4 heading and updating internal references and archived provenance pointers in `docs/history/`.
+- Consolidated duplicated telemetry, release/update (`Release and Update Boundary`, `Update Check System`, `Secure Update Foundation`), and authentication (`User Accounts & Claimed Owner Security Model`) contracts in `SOT.md` into single authoritative sections with cross-references while preserving all active requirements, drift notes, and automated document-truth assertions.
+- Preserved completed authentication phase-rollout and `2026-04-25` secure-update milestone narratives verbatim in `docs/history/SOT-DELTAS.md`.
+- Bumped `INTERNAL_VERSION` from `1.4.4.3` to `1.4.4.4`; public `VERSION` remains `1.4.4` and runtime behavior is unchanged.
+
+### Historical documentation consolidation (1.4.4.3)
+- Archived superseded historical documents (`docs/LEDGER.md`, `docs/recipes-unit-aware.md`, `docs/ui_phaseA_postwork.md`, `docs/capabilities.md`, `docs/security/2026-08-25-vulnerability-remediation.md`) into `docs/history/` with provenance and current-authority headers, removing obsolete client-side base-unit conversion and repo-local `BUS_DB=data/app.db` instructions from active discovery paths.
+- Moved the retired `.github/agents/UI Pass.agent.md` tombstone out of active `.github/agents/` discovery to `docs/history/ui-pass-agent-tombstone.md`.
+- Retained `docs/plans/JOB_TRACKING_RESEARCH_AND_IMPLEMENTATION_PLAN.md` unchanged pending an owner authority decision to promote implemented Jobs invariants and `/app/jobs` contracts into `SOT.md` and `API_CONTRACT.md`.
+- Bumped `INTERNAL_VERSION` from `1.4.4.2` to `1.4.4.3`; public `VERSION` remains `1.4.4` and runtime behavior is unchanged.
+
+### Documentation governance (1.4.4.2)
+- Relocated historical v0.11/v0.12 `SoT DELTA` / `SoT Delta` development records and `2026-04-24` update-bridge phase snapshots verbatim from `SOT.md` into `docs/history/SOT-DELTAS.md`, preserving chronology and provenance while consolidating their still-active invariants into `SOT.md`.
+- Updated `SOT.md` and `AGENTS.md` so archived historical provenance is omitted from routine agent orientation and consulted only when investigating historical commit/branch rationale or legacy compatibility origins.
+- Bumped `INTERNAL_VERSION` from `1.4.4.1` to `1.4.4.2`; public `VERSION` remains `1.4.4` and runtime behavior is unchanged.
 
 ## [1.4.4] - 2026-12-25
 

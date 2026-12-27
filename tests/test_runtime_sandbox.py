@@ -11,6 +11,8 @@ import pytest
 
 from core.runtime import sandbox, sandbox_runner
 
+pytestmark = pytest.mark.unit
+
 
 class _FakePlugin:
     def __init__(self) -> None:

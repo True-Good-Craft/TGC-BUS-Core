@@ -6,6 +6,10 @@ from pathlib import Path
 
 import core.retention as retention
 
+import pytest
+
+pytestmark = pytest.mark.integration
+
 
 def _make_dir(path: Path) -> Path:
     path.mkdir(parents=True, exist_ok=True)

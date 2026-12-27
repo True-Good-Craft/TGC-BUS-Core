@@ -7,6 +7,8 @@ import pytest
 
 from core.metrics import metric
 
+pytestmark = pytest.mark.unit
+
 
 @pytest.mark.parametrize(
     ("dimension", "unit", "value", "expected"),

@@ -4,7 +4,11 @@
 import re
 from pathlib import Path
 
+import pytest
+
 from core.version import VERSION
+
+pytestmark = pytest.mark.unit
 
 
 REPO_ROOT = Path(__file__).resolve().parents[1]

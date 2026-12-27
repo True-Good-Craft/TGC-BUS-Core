@@ -1,6 +1,10 @@
 # Copyright (C) 2025-2026 True Good Craft
 # SPDX-License-Identifier: AGPL-3.0-or-later
+import pytest
+
 from _httpx_stub import Client
+
+pytestmark = pytest.mark.unit
 
 
 def test_json_request_preserves_caller_content_type_header():

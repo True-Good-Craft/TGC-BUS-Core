@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from datetime import datetime, timedelta
 
+import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import delete, select
 
@@ -23,6 +24,8 @@ from core.auth.sessions import (
     AUTH_SESSION_TOUCH_INTERVAL_MINUTES,
     hash_session_token,
 )
+
+pytestmark = pytest.mark.api
 
 
 def _legacy_session_token(bus_client) -> str:

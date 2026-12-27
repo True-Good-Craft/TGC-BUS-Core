@@ -3,6 +3,8 @@
 import pytest
 from fastapi.testclient import TestClient
 
+pytestmark = pytest.mark.api
+
 
 @pytest.mark.parametrize("host", ["127.0.0.1:8765", "localhost:8765", "localhost:9000"])
 def test_local_bootstrap(bus_client, host):

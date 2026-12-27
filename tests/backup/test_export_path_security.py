@@ -10,6 +10,8 @@ import pytest
 
 from tests.conftest import reset_bus_modules
 
+pytestmark = pytest.mark.integration
+
 
 @pytest.fixture()
 def modules(tmp_path, monkeypatch):

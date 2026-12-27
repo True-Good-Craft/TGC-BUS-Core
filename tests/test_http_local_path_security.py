@@ -4,6 +4,10 @@
 import base64
 from pathlib import Path
 
+import pytest
+
+pytestmark = pytest.mark.integration
+
 
 class _FakeLocalProvider:
     def __init__(self, roots: list[str]):

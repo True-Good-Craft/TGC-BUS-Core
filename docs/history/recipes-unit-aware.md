@@ -1,3 +1,11 @@
+> **Historical Archive — Non-Authoritative**
+>
+> - **Status:** Historical development record (superseded; non-authoritative). Do not use as active guidance or read during routine orientation.
+> - **Original location:** `docs/recipes-unit-aware.md`
+> - **Current authoritative replacement:** [`SOT.md`](../../SOT.md) (§4, §7, §12), [`API_CONTRACT.md`](../../API_CONTRACT.md), and [`02_API_AND_UI_CONTRACT_MAP.md`](../../02_API_AND_UI_CONTRACT_MAP.md)
+
+---
+
 # Recipes: Unit-aware input lines (UI only)
 
 Each recipe input now captures **Qty + Unit** together, infers the **dimension**, and previews the base quantity that will be saved. All conversions happen on the client; the server contract stays the same.

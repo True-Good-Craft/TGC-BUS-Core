@@ -1,3 +1,11 @@
+> **Historical Archive — Non-Authoritative**
+>
+> - **Status:** Historical development record (superseded; non-authoritative). Do not use as active guidance or read during routine orientation.
+> - **Original location:** `docs/ui_phaseA_postwork.md`
+> - **Current authoritative replacement:** [`SOT.md`](../../SOT.md) (§4, §7, §13), [`02_API_AND_UI_CONTRACT_MAP.md`](../../02_API_AND_UI_CONTRACT_MAP.md), and [`docs/ui_validation_matrix.md`](../ui_validation_matrix.md)
+
+---
+
 # UI Phase A Post-Work Summary
 
 ## Completed Phase A Changes

@@ -20,6 +20,7 @@ def _bootstrap_unclaimed_cookie(client) -> dict[str, str]:
     return {"Cookie": f"bus_session={token}"}
 
 
+@pytest.mark.api
 @pytest.mark.parametrize(
     "bad_headers",
     [
@@ -50,6 +51,7 @@ def test_csrf_origin_guard_blocks_cross_port_and_cross_site_posts(bus_client, ba
     assert resp.json()["detail"]["error"] == "origin_not_allowed"
 
 
+@pytest.mark.api
 def test_csrf_origin_guard_blocks_cross_port_multipart_backup_upload(bus_client):
     client = bus_client["client"]
     cookies = _bootstrap_unclaimed_cookie(client)
@@ -64,6 +66,7 @@ def test_csrf_origin_guard_blocks_cross_port_multipart_backup_upload(bus_client)
     assert resp.json()["detail"]["error"] == "origin_not_allowed"
 
 
+@pytest.mark.api
 def test_same_origin_post_is_allowed_by_csrf_guard(bus_client):
     client = bus_client["client"]
     cookies = _bootstrap_unclaimed_cookie(client)
@@ -78,6 +81,7 @@ def test_same_origin_post_is_allowed_by_csrf_guard(bus_client):
     assert resp.json() == {"ok": True}
 
 
+@pytest.mark.api
 def test_public_update_check_blocks_cross_site_fetch_metadata_only(bus_client, monkeypatch):
     client = bus_client["client"]
     from core.api.routes import update as update_routes
@@ -107,6 +111,7 @@ def test_public_update_check_blocks_cross_site_fetch_metadata_only(bus_client, m
     assert allowed_same.status_code == 200
 
 
+@pytest.mark.api
 def test_brand_repo_root_mount_is_removed_and_favicon_works(bus_client):
     client = bus_client["client"]
     cookies = _bootstrap_unclaimed_cookie(client)
@@ -122,6 +127,7 @@ def test_brand_repo_root_mount_is_removed_and_favicon_works(bus_client):
     assert fav.content[:4] == b"\x00\x00\x01\x00"
 
 
+@pytest.mark.api
 @pytest.mark.parametrize(
     "forbidden_root",
     [
@@ -146,6 +152,7 @@ def test_reader_settings_reject_sensitive_local_roots(bus_client, forbidden_root
     assert resp.status_code == 400
 
 
+@pytest.mark.integration
 def test_plans_commit_routes_through_pathsafe_and_rejects_hardlink(tmp_path, monkeypatch):
     from core.plans import commit as plan_commit
     from core.plans.model import Action, ActionKind, Plan
@@ -181,6 +188,7 @@ def test_plans_commit_routes_through_pathsafe_and_rejects_hardlink(tmp_path, mon
     assert not (allowed / "b.txt").exists()
 
 
+@pytest.mark.integration
 def test_start_fresh_snapshots_db_and_requires_owner_password_when_claimed(bus_client):
     client = bus_client["client"]
     setup = client.post(
@@ -222,6 +230,7 @@ def test_start_fresh_snapshots_db_and_requires_owner_password_when_claimed(bus_c
     assert client.get("/auth/state").json()["mode"] == "unclaimed"
 
 
+@pytest.mark.integration
 def test_start_fresh_keeps_database_when_snapshot_fails(bus_client, monkeypatch):
     from core.api.routes import system_state
     from core.appdata.paths import resolve_db_path
@@ -244,6 +253,7 @@ def test_start_fresh_keeps_database_when_snapshot_fails(bus_client, monkeypatch)
         assert con.execute("SELECT 1 FROM sqlite_master WHERE name = 'reset_marker'").fetchone()
 
 
+@pytest.mark.unit
 def test_disallowed_saved_local_root_is_ignored_with_warning(caplog):
     from core.settings.reader_state import _sanitize_roots
 
@@ -253,6 +263,7 @@ def test_disallowed_saved_local_root_is_ignored_with_warning(caplog):
     assert "local_root_forbidden" in caplog.text
 
 
+@pytest.mark.unit
 def test_capability_manifest_reports_agpl_and_validates_hmac(tmp_path, monkeypatch):
     import importlib
 
@@ -272,6 +283,7 @@ def test_capability_manifest_reports_agpl_and_validates_hmac(tmp_path, monkeypat
     assert reg.validate_signature(emitted) is True
 
 
+@pytest.mark.unit
 def test_spdx_headers_and_license_consolidation_clean():
     repo_root = Path(__file__).resolve().parents[1]
     assert check_spdx_headers.check_all() == []
@@ -289,6 +301,7 @@ def test_spdx_headers_and_license_consolidation_clean():
         assert not (repo_root / "plugins" / plugin / "LICENSE").exists()
 
 
+@pytest.mark.unit
 def test_local_root_checks_resolved_destination(tmp_path, monkeypatch):
     from core.settings.reader_state import validate_allowed_local_root
 
@@ -301,6 +314,7 @@ def test_local_root_checks_resolved_destination(tmp_path, monkeypatch):
         validate_allowed_local_root(folder)
 
 
+@pytest.mark.unit
 def test_upload_response_is_limited_to_public_fields(monkeypatch):
     import asyncio
     from io import BytesIO

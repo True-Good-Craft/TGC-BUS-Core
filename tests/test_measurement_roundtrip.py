@@ -3,6 +3,10 @@
 
 import math
 
+import pytest
+
+pytestmark = pytest.mark.unit
+
 UOMS = ['ea', 'g', 'mm', 'mm2', 'mm3']
 
 

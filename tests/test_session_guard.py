@@ -35,16 +35,19 @@ def make_request(path: str = "/dev/writes", cookies: dict[str, str] | None = Non
     return Request(scope)
 
 
+@pytest.mark.unit
 def test_extract_token_present() -> None:
     req = make_request(cookies={"bus_session": "abc123"})
     assert _extract_token(req) == "abc123"
 
 
+@pytest.mark.unit
 def test_extract_token_missing() -> None:
     req = make_request()
     assert _extract_token(req) is None
 
 
+@pytest.mark.unit
 def test_require_session_missing_token() -> None:
     req = make_request()
     response = asyncio.run(_require_session(req))
@@ -53,6 +56,7 @@ def test_require_session_missing_token() -> None:
     assert json.loads(response.body.decode()) == {"error": "unauthorized"}
 
 
+@pytest.mark.unit
 def test_require_session_invalid_token(monkeypatch: pytest.MonkeyPatch) -> None:
     token = "invalid"
     req = make_request(cookies={"bus_session": token})
@@ -63,6 +67,7 @@ def test_require_session_invalid_token(monkeypatch: pytest.MonkeyPatch) -> None:
     assert json.loads(response.body.decode()) == {"error": "unauthorized"}
 
 
+@pytest.mark.unit
 def test_require_session_valid_token(monkeypatch: pytest.MonkeyPatch) -> None:
     token = "valid-token"
     req = make_request(cookies={"bus_session": token})
@@ -85,6 +90,7 @@ def test_client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
         yield client
 
 
+@pytest.mark.api
 def test_integration_routes_and_cors(test_client: TestClient) -> None:
     unauthorized_health = test_client.get("/health")
     assert unauthorized_health.status_code == 200

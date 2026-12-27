@@ -47,7 +47,8 @@ This plan documents **business invariants and API contracts** covered by the sui
 | Manufacturing costing math | `tests/manufacturing/test_costing.py` |
 | Manufacturing journal append no-rollback behavior | `tests/manufacturing/test_journal_ordering.py` |
 | Manufacturing oversell guard | `tests/manufacturing/test_no_oversell.py` |
-| Manufacturing smoke flow (high-level) | `tests/smoke/test_manufacturing_flow.py` |
+| Manufacturing route/FIFO persistence integration | `tests/smoke/test_manufacturing_flow.py` |
+| End-to-end shop workflow smoke | `tests/smoke/test_lazorallthecore_workflow.py` |
 | Error envelope shape normalization | `tests/api/test_error_shapes.py` |
 | Manufacturing run request contract validation | `tests/api/test_manufacturing_run_contract.py` |
 | Finance linkage/refund/profit contracts | `tests/api/test_finance_v1.py` |

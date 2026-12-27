@@ -28,6 +28,7 @@ def _complete_toc() -> dict[str, object]:
     }
 
 
+@pytest.mark.unit
 def test_spec_explicitly_defines_onefile_release_mode() -> None:
     spec = _read("BUS-Core.spec")
 
@@ -36,6 +37,7 @@ def test_spec_explicitly_defines_onefile_release_mode() -> None:
     assert "COLLECT(" not in spec
 
 
+@pytest.mark.unit
 def test_build_toolchain_is_pinned_and_includes_runtime_requirements() -> None:
     requirements = _read("requirements-build.txt")
     windows_lock = _read("requirements-windows.lock.txt")
@@ -47,12 +49,14 @@ def test_build_toolchain_is_pinned_and_includes_runtime_requirements() -> None:
     assert "--hash=sha256:" in windows_lock
 
 
+@pytest.mark.unit
 def test_repository_source_guard_ignores_workspace_tool_environments() -> None:
     source_guard = _read("tests/test_empty_except_guard.py")
 
     assert '".tools"' in source_guard
 
 
+@pytest.mark.unit
 def test_build_script_fails_closed_around_native_and_artifact_checks() -> None:
     script = _read("scripts/build_core.ps1")
 
@@ -71,6 +75,7 @@ def test_build_script_fails_closed_around_native_and_artifact_checks() -> None:
     assert 'Release ZIP verification' in script
 
 
+@pytest.mark.unit
 def test_launcher_only_executable_is_rejected(tmp_path: Path) -> None:
     candidate = tmp_path / "BUS-Core.exe"
     candidate.write_bytes(b"MZ" + b"\0" * 300_000)
@@ -79,6 +84,7 @@ def test_launcher_only_executable_is_rejected(tmp_path: Path) -> None:
         inspect_executable(candidate)
 
 
+@pytest.mark.unit
 def test_complete_embedded_archive_contract_is_accepted(tmp_path: Path) -> None:
     candidate = tmp_path / "BUS-Core.exe"
     candidate.write_bytes(b"MZ" + b"\0" * 1_100_000)
@@ -92,6 +98,7 @@ def test_complete_embedded_archive_contract_is_accepted(tmp_path: Path) -> None:
     assert result["embedded_entries"] == len(_complete_toc())
 
 
+@pytest.mark.integration
 def test_zip_cannot_ship_only_a_launcher(tmp_path: Path) -> None:
     archive_path = tmp_path / "BUS-Core-1.4.0.zip"
     with zipfile.ZipFile(archive_path, "w") as archive:
@@ -103,6 +110,7 @@ def test_zip_cannot_ship_only_a_launcher(tmp_path: Path) -> None:
         inspect_zip(archive_path, expected_exe_name="BUS-Core-1.4.0.exe")
 
 
+@pytest.mark.integration
 def test_zip_contains_the_verified_executable_and_required_documents(tmp_path: Path) -> None:
     executable = tmp_path / "BUS-Core-1.4.0.exe"
     executable.write_bytes(b"MZ" + b"\0" * 1_100_000)

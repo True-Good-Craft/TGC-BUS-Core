@@ -7,6 +7,8 @@ import pytest
 
 from core.utils.pathsafe import PathSafetyError, resolve_path_under_roots
 
+pytestmark = pytest.mark.unit
+
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 

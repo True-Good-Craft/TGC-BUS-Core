@@ -5,6 +5,10 @@ from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
 
+import pytest
+
+pytestmark = pytest.mark.integration
+
 
 def _create_contact(bus_client, name: str = "Job Invoice Contact") -> int:
     models = bus_client["models"]

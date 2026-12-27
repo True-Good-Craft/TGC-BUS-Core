@@ -7,7 +7,7 @@ from fastapi import APIRouter, Depends
 from pydantic import BaseModel, ConfigDict
 
 from core.auth.dependencies import require_permission
-from core.auth.permissions import PERMISSION_SETTINGS_READ
+from core.auth.permissions import PERMISSION_SETTINGS_MANAGE, PERMISSION_SETTINGS_READ
 from core.config.manager import save_config
 from core.telemetry import (
     clear_telemetry_queue,
@@ -27,7 +27,7 @@ class TelemetryPreference(BaseModel):
 @router.post("/telemetry/preference")
 def set_telemetry_preference(
     body: TelemetryPreference,
-    _permission=Depends(require_permission(PERMISSION_SETTINGS_READ)),
+    _permission=Depends(require_permission(PERMISSION_SETTINGS_MANAGE)),
     _token: None = Depends(require_token_ctx),
 ) -> dict[str, bool]:
     # Deliberately independent of the business write gate so opt-out always works.

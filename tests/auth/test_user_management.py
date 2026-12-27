@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 
@@ -19,6 +20,8 @@ from core.auth.permissions import (
 )
 from core.auth.sessions import hash_session_token
 from core.auth.store import normalize_username
+
+pytestmark = pytest.mark.api
 
 
 OWNER_PASSWORD = "correct horse battery staple"

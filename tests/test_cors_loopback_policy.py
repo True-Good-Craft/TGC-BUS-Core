@@ -6,6 +6,7 @@ import ast
 from pathlib import Path
 from typing import Any
 
+import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from starlette.middleware.cors import CORSMiddleware
@@ -43,6 +44,7 @@ def _cors_test_client() -> TestClient:
     return TestClient(app)
 
 
+@pytest.mark.unit
 def test_default_cors_config_is_loopback_only_and_not_wildcard() -> None:
     settings = _cors_settings()
 
@@ -55,6 +57,7 @@ def test_default_cors_config_is_loopback_only_and_not_wildcard() -> None:
     assert settings.get("allow_credentials", False) is False
 
 
+@pytest.mark.api
 def test_allowed_loopback_origin_receives_cors_allow_origin() -> None:
     client = _cors_test_client()
     origin = "http://127.0.0.1:8765"
@@ -71,6 +74,7 @@ def test_allowed_loopback_origin_receives_cors_allow_origin() -> None:
     assert response.headers["access-control-allow-origin"] == origin
 
 
+@pytest.mark.api
 def test_untrusted_origin_does_not_receive_permissive_cors_headers() -> None:
     client = _cors_test_client()
     origin = "http://evil.example"
@@ -86,6 +90,7 @@ def test_untrusted_origin_does_not_receive_permissive_cors_headers() -> None:
     assert response.headers.get("access-control-allow-origin") not in {origin, "*"}
 
 
+@pytest.mark.api
 def test_same_origin_api_call_without_origin_header_is_unaffected() -> None:
     client = _cors_test_client()
 

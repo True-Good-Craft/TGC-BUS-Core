@@ -1,11 +1,6 @@
 # 05_RELEASE_UPDATE_AND_DEPLOYMENT_FLOW
 
-- Document purpose: Fast operational reference for version authority, build outputs, release flow, update-check behavior, and deployment assumptions, with emphasis on trustworthy infrastructure and explicit release authority.
-- Primary authority basis: `core/version.py`, `docs/TESTING_POLICY.md`, `scripts/validate_version_governance.py`, `scripts/validate_change_trace.py`, `scripts/build_core.ps1`, `scripts/release-check.ps1`, `BUS-Core.spec`, `core/api/routes/update.py`, `core/services/update.py`, `.github/workflows/ci.yml`, `.github/workflows/governance-guard.yml`, `.github/workflows/security-audit.yml`, `.github/workflows/release-mirror.yml`, `.github/workflows/publish-image.yml`, `.github/workflows/publish-wiki.yml`.
-- Best use: Validate what is actually implemented for shipping and update checks, and separate that from older docs or tooling assumptions.
-- Refresh triggers: Version bumps, build script changes, manifest URL changes, update-service changes, CI/workflow changes, signing or artifact-validation changes.
-- Highest-risk drift areas: docs overstating release signing or artifact verification, treating ordered external publication as atomic/rollback-safe, hiding destructive build-output replacement, any future bypass of `.github/workflows/governance-guard.yml`, and any future split between release tags and `core/version.py`.
-- Key dependent files / modules: `core/version.py`, `scripts/build_core.ps1`, `scripts/release-check.ps1`, `BUS-Core.spec`, `core/config/manager.py`, `core/api/routes/update.py`, `core/services/update.py`, `.github/workflows/release-mirror.yml`.
+`scripts/validate_change_trace.py` checks revision and changelog coverage. Trace a Windows build through signing, publication, staging and next-start handoff. [Docker deployment](#docker-deployment-boundary) has a separate release path. [Security controls](04_SECURITY_TRUST_AND_OPERATIONS.md) cover enforcement. [Operations](OPERATIONS.md) governs update diagnostics.
 
 ## Version and Update Authority Matrix
 
@@ -44,7 +39,7 @@ The Windows build probes pywin32 tray bindings and PyInstaller. BUS-Core.spec em
 | Windows one-file EXE | Canonical | `scripts/build_core.ps1` + `BUS-Core.spec` | `dist/BUS-Core.exe`, copied to `dist/BUS-Core-<VERSION>.exe` |
 | Local structural ZIP bundle | Secondary, not a signed public candidate | `scripts/build_core.ps1 -Bundle` | `dist/BUS-Core-<VERSION>.zip`; can be structurally checked but is not the governed signed release path |
 | Canonical signed public release candidate (ZIP) | Canonical | `scripts/build_core.ps1 -Release`, then separately approved external publication | `dist/BUS-Core-<VERSION>.zip`; release mode signs/verifies before bundling, while publication remains outside the build script |
-| Windows version metadata file | Canonical | `scripts/build_core.ps1` | `scripts/_win_version_info.txt` |
+| Windows version metadata file | Build-written mirror, not a version authority | `scripts/build_core.ps1` (defaults to `VERSION`; an explicit override can differ) | `scripts/_win_version_info.txt` |
 | Bundled UI/license assets | Canonical | `BUS-Core.spec` | Embedded in PyInstaller artifact |
 | Docker image | Canonical | `Dockerfile`, `.github/workflows/publish-image.yml` | GHCR tags `latest` and `:<sha>` |
 | Container runtime | Canonical | `docker-compose.yml` | Publishes `127.0.0.1:8765:8765` by default, persists `/data/app.db` |
@@ -104,27 +99,16 @@ The update-check parameters are distinct from the broader product-telemetry cont
 
 ## Implemented vs documented vs assumed release/update elements
 
-| Element | Implemented in code | Documented only | Assumed by tooling | Status |
-| --- | --- | --- | --- | --- |
-| Runtime version source | Yes | Yes | Yes | Canonical |
-| Release-triggered tag must equal `VERSION` | Yes | Yes | Yes | Canonical for release-triggered publication; manual historical backfill is the documented exception. |
-| Published manifest `latest.version` from `VERSION` | Yes for release-triggered runs | Yes | Yes | Canonical for new release publication; manual backfill derives it from the requested tag. |
-| Default manifest URL | Yes (`lighthouse.buscore.ca/update/check`) | Yes (`lighthouse.buscore.ca/update/check`) | No | Canonical |
-| Manual update check UI | Yes | Yes | No | Canonical |
-| Startup update notice | Yes | Yes | No | Canonical |
-| Manifest channel support | Yes | Yes | No | Canonical |
-| Embedded manifest signing publication | Yes | Yes | Yes | Canonical |
-| Client requires signed manifest | Partial by deliberate route boundary | Yes | No | `/app/update/stage` requires signed manifests; public non-staging discovery keeps unsigned compatibility. |
-| Local update cache/state | Yes | Yes | No | Canonical for guarded staging and next-start handoff |
-| `hash_verified` state from real artifacts | Yes | Yes | No | Conservative state only; downloaded ZIP matched signed manifest metadata |
-| `extracted` state from real artifacts | Yes | Yes | No | Conservative state only; safe ZIP extraction completed, but executable trust is not established until EXE verification succeeds |
-| `exe_verified` state from real artifacts | Yes | Yes | No | Conservative state only; extracted EXE passed Authenticode, True Good Craft subject, and pinned-thumbprint checks |
-| `verified_ready_versions` state from real artifacts | Yes | Yes | No | Conservative version+sha keyed current write authority; written only when prior cache stages agree and confined files still exist. Legacy `verified_ready` is the compatibility/latest record and remains an active read/handoff fallback for valid older state. |
-| Release notes link from manifest | Declared metadata only | Yes | No | Not an execution authority |
-| Manifest checksum/hash use | Yes in guarded stage | Yes | No | Trusted signed metadata drives ZIP hash/size verification |
-| Artifact signature/publisher/size verification | Yes in guarded stage | Yes | No | ZIP hash/size plus EXE Authenticode/publisher/thumbprint verification are active manual-stage requirements; discovery does not execute artifacts |
-| Binary signing execution | Yes, in `scripts/build_core.ps1` when `-Sign` or `-Release` is used | Yes | No | Canonical for local build/sign/bundle only; external publication stays separate. |
-| Truthful release-check helper | Yes | Yes | Yes | Canonical |
+The [authority matrix](#version-and-update-authority-matrix) identifies version sources, checked mirrors and publication rules. The [update flow](#observed-update-check-flow) covers discovery and staging. `core/services/update_stage.py` coordinates verification. `core/services/update_promote.py` checks the records before promotion. Each cache state identifies the last completed step.
+
+| Cache state | What it establishes |
+| --- | --- |
+| `hash_verified` | downloaded ZIP matched signed manifest metadata |
+| `extracted` | safe ZIP extraction completed, but executable trust is not established until EXE verification succeeds |
+| `exe_verified` | extracted EXE passed Authenticode, True Good Craft subject, and pinned-thumbprint checks |
+| `verified_ready_versions` | Current write authority keyed by version and SHA, written only when prior cache stages agree and confined files still exist. Legacy `verified_ready` is the compatibility/latest record and remains an active read/handoff fallback for valid older state. |
+
+Release notes are metadata only. Local binary signing runs with `-Sign` or `-Release`. Signing and bundling do not publish a release.
 
 ## External infrastructure references
 
@@ -146,22 +130,17 @@ The update-check parameters are distinct from the broader product-telemetry cont
 | Release history in manifest | Narrowed drift | Current release publication is canonical, but history still reflects GitHub release metadata filtered by canonical `BUS-Core-*.zip` assets. |
 | Manifest signing key custody | Canonical but operational | Private key lives outside repo in GitHub secret `BUSCORE_MANIFEST_SIGNING_PRIVATE_KEY`; public key is pinned in Core. |
 
-Release and update trust here depends more on clear authority and honest limits than on a large automation footprint. The current boundary is: canonical version authority exists, authority mirrors and change-trace requirements are machine-checked, release-triggered tag alignment is checked, the explicitly approved manual historical-backfill path is documented as an exception, manifests are signed during publication, update-check metadata is normalized, channel-specific manifests are selected explicitly, manual staging requires trusted signed manifest metadata before executing artifact verification into version+sha keyed `verified_ready_versions`, and launcher handoff is policy-controlled on next start.
-
 Known remaining release/update work is explicit: deciding whether non-staging discovery should also require signed manifests, adding optional restart orchestration beyond restart/reopen guidance, and Docker release hardening if the container lane needs governed releases. The schema-1.0 receiver/migration baseline was deployed and production-verified at Lighthouse 1.27.0 with migration 0015; Lighthouse's own SOT governs its current deployed version. There is still no auto-install, startup auto-update, or silent background update behavior.
 
 ## Freeze Notes
 
 - Refresh on: version bumps, build script/spec changes, update-service changes, manifest URL changes, workflow changes, or signing/validation changes.
 - Fastest invalidators: changing the canonical version source, changing release asset naming, weakening staging signed-manifest enforcement, disabling security-audit workflow evidence, adding new artifact trust stages, or rewriting release publication flow.
-- Check alongside: `02_API_AND_UI_CONTRACT_MAP.md` for `/app/update/check` contract shape and `04_SECURITY_TRUST_AND_OPERATIONS.md` for update-path security implications.
+See [HTTP contracts](API_CONTRACT.md) and [route ownership](02_API_AND_UI_CONTRACT_MAP.md) for the update endpoints.
 
 ## Internal Version Boundary
 
-- `VERSION` remains the public authority for new release tags, release-triggered manifest `latest.version`, and update comparison logic; an owner-approved manual historical backfill derives the mirrored version from its requested existing tag without changing current `VERSION`.
-- `INTERNAL_VERSION` is for repo working-revision tracking only.
-- On release-triggered runs, `.github/workflows/release-mirror.yml` machine-checks `tag == v{VERSION}` and tag/default-branch target alignment before publishing release metadata. Manual dispatch is the documented historical-backfill exception and performs neither check.
-- Remaining unresolved drift is narrow and explicit: manifests are signed during release publication, staging requires a trusted signed manifest, non-staging discovery keeps unsigned compatibility and changes analytics evidence when performed; metadata may be retained as declared values; manual `/app/update/stage` executes trusted ZIP hash/extract/EXE verification into `verified_ready_versions`; and release history still depends on GitHub release metadata plus matching BUS-Core assets.
+Only `VERSION` participates in update comparisons and new release tags. Keep `INTERNAL_VERSION` out of SemVer consumers. See the [release flow](#observed-release-flow) for tag and branch checks and the manual historical-backfill exception.
 
 ## Manifest Key Rotation
 

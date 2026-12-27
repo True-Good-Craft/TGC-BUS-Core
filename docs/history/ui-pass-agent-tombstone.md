@@ -1,3 +1,11 @@
+> **Historical Archive — Non-Authoritative**
+>
+> - **Status:** Historical development record (superseded; non-authoritative). Do not use as active guidance or read during routine orientation.
+> - **Original location:** `.github/agents/UI Pass.agent.md`
+> - **Current authoritative replacement:** [`AGENTS.md`](../../AGENTS.md), [`SOT.md`](../../SOT.md) (§13 `UI Authority Freeze`), and [`02_API_AND_UI_CONTRACT_MAP.md`](../../02_API_AND_UI_CONTRACT_MAP.md)
+
+---
+
 ---
 name: UI Pass (Archived)
 description: Archived fortheemperor branch brief. Historical reference only; never execute or infer current task authority from this file.
