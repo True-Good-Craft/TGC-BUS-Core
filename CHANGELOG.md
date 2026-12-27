@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+### Stricter build entry points (1.4.4.33)
+- `scripts/build_core.ps1` refuses unknown switches, so a misspelling such as `-Relese` no longer produces an unsigned build that reports success. Signed builds also refuse `-Name`, `-Company`, `-Product` and `-Desc`, as they already refused `-Version`.
+- An unsigned bundle is now `dist/BUS-Core-<VERSION>-unsigned.zip`. Only a signed build writes the public release name. The build record check follows the same names.
+- The two agent briefs no longer say that a push to `main` publishes Docker images or that a build replaces `dist/`. The release flow document lists the phases and commands.
+- Checked with disposable repositories and stand-ins only. No real build or signing was run. Public version 1.4.4 is unchanged. Internal revision advanced from `1.4.4.32` to `1.4.4.33`.
+
 ### Release checks for every signed build (1.4.4.32)
 - `scripts/build_core.ps1 -Sign` without `-Bundle` now gets the same checks as `-Release`: it also refuses a `v<VERSION>` tag at another commit, a missing `[VERSION]` changelog section and entries under `[Unreleased]`. The preflight's separate `signed` mode is removed.
 - Checked with disposable repositories and a stand-in interpreter only. No real build or signing was run. Public version 1.4.4 is unchanged. Internal revision advanced from `1.4.4.31` to `1.4.4.32`.

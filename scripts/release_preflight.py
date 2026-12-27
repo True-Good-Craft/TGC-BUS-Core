@@ -634,7 +634,9 @@ def describe_artifacts(
     dist: Path, name: str, version: str, signed: bool, statuses: dict[str, str]
 ) -> list[dict[str, object]]:
     """Hash each artifact and refuse any that disagrees with the kind of build."""
-    plain, versioned, bundle = f"{name}.exe", f"{name}-{version}.exe", f"{name}-{version}.zip"
+    plain, versioned = f"{name}.exe", f"{name}-{version}.exe"
+    # Only a signed build may use the public release name.
+    bundle = f"{name}-{version}.zip" if signed else f"{name}-{version}-unsigned.zip"
     if not {plain, versioned} <= set(statuses) <= {plain, versioned, bundle}:
         raise Refused(f"Expected {plain}, {versioned} and optionally {bundle}, got {sorted(statuses)}.")
     found = {item: _artifact(dist, item, status) for item, status in statuses.items()}

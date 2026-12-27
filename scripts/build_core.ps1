@@ -1,6 +1,8 @@
 # Copyright (C) 2025-2026 True Good Craft
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
+# An advanced script: a misspelled or unknown switch is refused before anything runs.
+[CmdletBinding()]
 param(
   [string]$Version = "",
   [string]$Name    = "BUS-Core",
@@ -25,10 +27,14 @@ if ($Release) {
   $Bundle = $true
 }
 
-# An override changes file names and Windows metadata, not the VERSION the app
-# reports, so it is limited to unsigned development builds.
-if ($Sign -and $PSBoundParameters.ContainsKey("Version")) {
-  throw "-Version is for unsigned development builds only. Remove it from -Release and -Sign builds."
+# An override changes file names or Windows metadata, not what the app reports, so
+# it is limited to unsigned development builds.
+if ($Sign.IsPresent) {
+  foreach ($override in @("Version", "Name", "Company", "Product", "Desc")) {
+    if ($PSBoundParameters.ContainsKey($override)) {
+      throw "-$override is for unsigned development builds only. Remove it from -Release and -Sign builds."
+    }
+  }
 }
 
 function Normalize-Thumbprint {
@@ -428,6 +434,20 @@ function Assert-VersionMetadata {
   }
 }
 
+function Get-BundleName {
+  param(
+    [string]$Name,
+    [string]$Version,
+    [switch]$Signed
+  )
+
+  # Only a signed build may use the public release name.
+  if ($Signed) {
+    return "$Name-$Version"
+  }
+  return "$Name-$Version-unsigned"
+}
+
 function New-ReleaseBundle {
   param(
     [string]$VersionedExe,
@@ -749,7 +769,7 @@ if ($Bundle) {
     -LicensePath (Join-Path $ROOT "license") `
     -SotPath (Join-Path $ROOT "SOT.md") `
     -DistPath $DIST `
-    -BundleName "$Name-$Version" `
+    -BundleName (Get-BundleName -Name $Name -Version $Version -Signed:$Sign) `
     -PythonPath $venvPy `
     -VerifierPath $artifactVerifier
 }

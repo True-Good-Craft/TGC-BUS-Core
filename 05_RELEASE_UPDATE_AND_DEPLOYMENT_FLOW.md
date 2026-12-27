@@ -37,7 +37,7 @@ The Windows build probes pywin32 tray bindings and PyInstaller. BUS-Core.spec em
 | Output | Status | Produced by | Destination |
 | --- | --- | --- | --- |
 | Windows one-file EXE | Canonical | `scripts/build_core.ps1` + `BUS-Core.spec` | `dist/BUS-Core.exe`, copied to `dist/BUS-Core-<VERSION>.exe` |
-| Local structural ZIP bundle | Secondary, not a signed public candidate | `scripts/build_core.ps1 -Bundle` | `dist/BUS-Core-<VERSION>.zip`; can be structurally checked but is not the governed signed release path |
+| Local structural ZIP bundle | Secondary, not a signed public candidate | `scripts/build_core.ps1 -Bundle` | `dist/BUS-Core-<VERSION>-unsigned.zip`; can be structurally checked but is not the governed signed release path |
 | Canonical signed public release candidate (ZIP) | Canonical | `scripts/build_core.ps1 -Release`, then separately approved external publication | `dist/BUS-Core-<VERSION>.zip`; release mode signs/verifies before bundling, while publication remains outside the build script |
 | Build record | Local evidence, outside the ZIP | `scripts/build_core.ps1`, only on success | `dist/BUS-Core-<VERSION>.build.json` |
 | Windows version metadata mirror | Tracked, checked against `VERSION`; not rewritten by builds | Maintained with `scripts/sync_version.py` | `scripts/_win_version_info.txt`, read by a direct spec build |
@@ -120,6 +120,18 @@ The record is not part of the ZIP and is not uploaded by the mirror. It moves to
 - To recover, copy the files you need out of the timestamped folder. To restore the whole folder, first move the current `dist/` elsewhere, then copy the backup to `dist/`.
 - If the build reports a link or junction, a failed move or a failed cleanup, it has stopped. Close whatever holds the file or remove the link yourself, check both folders, then run it again.
 
+## Release phases and commands
+
+| Phase | Command | External effect |
+| --- | --- | --- |
+| Plan | `scripts\release-check.ps1 -Plan [-Release]` | None |
+| Prepare | `scripts\release-check.ps1` | Package index |
+| Sign | `scripts\release-check.ps1 -Release`, one complete run | Package index, certificate, timestamp |
+| Publish | By hand, after an explicit owner decision | GitHub release, then the mirror |
+| Verify | By hand, with approval for each hosted read | Hosted reads |
+
+Signing is not a separate step: it happens inside one complete release run. `scripts/build_core.ps1` refuses unknown switches, and signed builds also refuse `-Version`, `-Name`, `-Company`, `-Product` and `-Desc`. `-Release` is the supported spelling for a release; `-Sign` without `-Bundle` stays for compatibility.
+
 ## Operator release sequence
 
 This is the order of owner decisions and operator actions for a Windows release. It grants no approval. Each build, signing, publication, hosted check, Docker or wiki action still needs its own explicit owner authorization.
@@ -145,7 +157,7 @@ The workflow starts on `release: published`. Do not assume that marking a releas
 
 ### Unsigned bundles and signed release outputs
 
-`scripts/build_core.ps1 -Bundle` without signing writes `dist/BUS-Core-<VERSION>.zip`, the same name as the signed release ZIP. The name is not evidence of signing. Attach only the ZIP from a completed release run, identified by its recorded SHA-256. An unsigned bundle is never a release asset.
+`scripts/build_core.ps1 -Bundle` without signing writes `dist/BUS-Core-<VERSION>-unsigned.zip`. Only a signed build writes `dist/BUS-Core-<VERSION>.zip`. The name alone is not evidence of signing. Attach only the ZIP from a completed release run, identified by its recorded SHA-256. An unsigned bundle is never a release asset.
 
 ### After a failure
 

@@ -540,16 +540,20 @@ def _built(repo: Repo, mode: str = "unsigned", version: str = VERSION) -> tuple[
     final = EXE + (b" signed" if signed else b"")
     (dist / "BUS-Core.exe").write_bytes(EXE)
     (dist / f"BUS-Core-{version}.exe").write_bytes(final)
-    with zipfile.ZipFile(dist / f"BUS-Core-{version}.zip", "w") as archive:
+    with zipfile.ZipFile(dist / _bundle(mode, version), "w") as archive:
         archive.writestr(f"BUS-Core-{version}.exe", final)
     return dist, evidence
+
+
+def _bundle(mode: str = "unsigned", version: str = VERSION) -> str:
+    return f"BUS-Core-{version}-unsigned.zip" if mode == "unsigned" else f"BUS-Core-{version}.zip"
 
 
 def _statuses(mode: str = "unsigned", version: str = VERSION) -> dict[str, str]:
     return {
         "BUS-Core.exe": "NotSigned",
         f"BUS-Core-{version}.exe": "NotSigned" if mode == "unsigned" else "Valid",
-        f"BUS-Core-{version}.zip": "NotApplicable",
+        _bundle(mode, version): "NotApplicable",
     }
 
 
@@ -700,15 +704,15 @@ def _other_versioned(dist):
 
 
 def _missing_bundle(dist):
-    (dist / f"BUS-Core-{VERSION}.zip").unlink()
+    (dist / _bundle()).unlink()
 
 
 def _broken_bundle(dist):
-    (dist / f"BUS-Core-{VERSION}.zip").write_bytes(b"not a zip")
+    (dist / _bundle()).write_bytes(b"not a zip")
 
 
 def _stale_bundle(dist):
-    with zipfile.ZipFile(dist / f"BUS-Core-{VERSION}.zip", "w") as archive:
+    with zipfile.ZipFile(dist / _bundle(), "w") as archive:
         archive.writestr(f"BUS-Core-{VERSION}.exe", b"MZ older")
 
 
@@ -764,7 +768,7 @@ Write-BuildRecord -PythonPath $env:REAL_PYTHON `
   -PreflightScript (Join-Path $env:TREE "scripts\release_preflight.py") `
   -EvidenceJson $env:EVIDENCE -EvidencePath $env:EVIDENCE_PATH -DistPath $dist `
   -Name "BUS-Core" -Version $env:VERSION -PyInstallerVersion "6.21.0" `
-  -ArtifactPaths @((Join-Path $dist "BUS-Core.exe"), (Join-Path $dist "BUS-Core-$($env:VERSION).exe"), (Join-Path $dist "BUS-Core-$($env:VERSION).zip"))
+  -ArtifactPaths @((Join-Path $dist "BUS-Core.exe"), (Join-Path $dist "BUS-Core-$($env:VERSION).exe"), (Join-Path $dist "$(Get-BundleName -Name BUS-Core -Version $env:VERSION).zip"))
 '''
 
 
@@ -789,6 +793,74 @@ def test_the_build_script_records_through_the_preflight(repo):
     # Windows reports these synthetic files as something other than a valid signature.
     assert [item["signature_status"] for item in record["artifacts"]][:2] != ["Valid", "Valid"]
     assert "Valid" not in {item["signature_status"] for item in record["artifacts"]}
+    # The name the build gives an unsigned ZIP, and the executable inside it.
+    bundle = record["artifacts"][-1]
+    assert bundle["name"] == f"BUS-Core-{VERSION}-unsigned.zip"
+    assert bundle["executable"]["name"] == f"BUS-Core-{VERSION}.exe"
+
+
+@pytest.mark.parametrize("mode", ["unsigned", "release"])
+def test_a_bundle_named_for_the_other_kind_of_build_stops_the_record(repo, mode):
+    dist, evidence = _built(repo, mode)
+    wrong = _bundle("release" if mode == "unsigned" else "unsigned")
+    (dist / _bundle(mode)).rename(dist / wrong)
+    statuses = _statuses(mode)
+    statuses[wrong] = statuses.pop(_bundle(mode))
+
+    code, output, _ = _record(repo, evidence, statuses, signed=mode != "unsigned")
+
+    assert code == 1 and f"optionally {_bundle(mode)}" in output, output
+    assert _no_record(repo)
+
+
+@WINDOWS_ONLY
+@pytest.mark.parametrize("arguments", [("-Relese",), ("-Release", "-Relese"), ("-Bundle", "-Sing")])
+def test_an_unknown_switch_is_refused_before_anything(repo, arguments):
+    _with_build_scripts(repo)
+
+    code, output, calls = _wrapper(repo, "build_core.ps1", *arguments)
+
+    assert code != 0 and arguments[-1].lstrip("-") in output, output
+    assert "BUS Core build starting" not in output and calls == [], output
+    assert _untouched(repo)
+
+
+@WINDOWS_ONLY
+@pytest.mark.parametrize("flags", [("-Release",), ("-Sign",), ("-Sign", "-Bundle")])
+@pytest.mark.parametrize("override", ["-Version", "-Name", "-Company", "-Product", "-Desc"])
+def test_signed_builds_refuse_name_and_metadata_overrides(repo, flags, override):
+    _with_build_scripts(repo)
+
+    code, output, calls = _wrapper(repo, "build_core.ps1", *flags, override, "9.9.9")
+
+    assert code != 0 and f"{override} is for unsigned development builds only" in output, output
+    assert calls == [] and _untouched(repo)
+
+
+@WINDOWS_ONLY
+def test_an_unsigned_build_still_accepts_metadata_overrides(repo):
+    _with_build_scripts(repo)
+
+    _, output, calls = _wrapper(repo, "build_core.ps1", "-Company", "Example")
+
+    assert "unsigned development builds only" not in output, output
+    assert any("pip install" in call for call in calls), output
+
+
+def test_only_the_signed_bundle_takes_the_release_name():
+    script = (REPO_ROOT / "scripts" / "build_core.ps1").read_text(encoding="utf-8")
+
+    assert "-BundleName (Get-BundleName -Name $Name -Version $Version -Signed:$Sign)" in script
+    assert 'return "$Name-$Version-unsigned"' in script
+
+
+def test_the_agent_briefs_describe_publication_and_outputs_as_they_are():
+    briefs = [path.read_text(encoding="utf-8") for path in (REPO_ROOT / ".github" / "agents").glob("*.md")]
+
+    assert len(briefs) == 2
+    for text in briefs:
+        assert "recursively replaces" not in text and "dist-previous/" in text
+        assert "A push to `main` publishes GHCR images" not in text
 
 
 def test_the_record_is_the_last_build_step():
