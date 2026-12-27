@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Offline distribution check (1.4.4.34)
+- `scripts/release_distribution.py verify` compares a release's build record, tag, release metadata, manifest and downloaded ZIP from saved files. It keeps conflicting, missing, stale and superseded evidence apart, and a release without a build record can never pass.
+- It makes no requests and verifies no signature. Tested with synthetic files only; the hosted formats are not yet confirmed. Public version 1.4.4 is unchanged. Internal revision advanced from `1.4.4.33` to `1.4.4.34`.
+
 ### Stricter build entry points (1.4.4.33)
 - `scripts/build_core.ps1` refuses unknown switches, so a misspelling such as `-Relese` no longer produces an unsigned build that reports success. Signed builds also refuse `-Name`, `-Company`, `-Product` and `-Desc`, as they already refused `-Version`.
 - An unsigned bundle is now `dist/BUS-Core-<VERSION>-unsigned.zip`. Only a signed build writes the public release name. The build record check follows the same names.

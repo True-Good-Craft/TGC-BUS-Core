@@ -112,6 +112,37 @@ The source is read again before the record is written. A change during the build
 
 The record is not part of the ZIP and is not uploaded by the mirror. It moves to `dist-previous/` with the other outputs. It does not show that the release gate passed or that the build can be reproduced byte for byte.
 
+## Distribution check
+
+`scripts/release_distribution.py verify` compares saved evidence about one release. It makes no requests, runs no Git and writes nothing.
+
+```powershell
+python scripts\release_distribution.py verify --version X.Y.Z --record <build.json> --tag-ref tag.txt --release release.json --manifest manifest.json --download BUS-Core-X.Y.Z.zip
+```
+
+Saving the inputs is separate work. Each command below reads a hosted service and needs its own approval. Save the files outside the repository, so the source stays clean.
+
+| Input | How to save it |
+| --- | --- |
+| `--record` | The `.build.json` of the release build. It is local. |
+| `--tag-ref` | `git ls-remote --tags origin "refs/tags/vX.Y.Z" "refs/tags/vX.Y.Z^{}"` |
+| `--release` | `gh api repos/True-Good-Craft/TGC-BUS-Core/releases/tags/vX.Y.Z` |
+| `--manifest` | `curl.exe -o manifest.json https://lighthouse.buscore.ca/update/check`, with no query parameters |
+| `--download` | `curl.exe -o BUS-Core-X.Y.Z.zip https://lighthouse.buscore.ca/releases/BUS-Core-X.Y.Z.zip` |
+| `--asset` (optional) | The ZIP from the GitHub release. Needed when the release JSON has no `digest`. |
+
+Follow Lighthouse's own access procedure before reading it ([operations](OPERATIONS.md)). The saved formats have not been confirmed against a real hosted read.
+
+| Exit | Result | Meaning |
+| --- | --- | --- |
+| 0 | Consistent | Record, tag, release, manifest and download agree. |
+| 1 | Conflict | Evidence disagrees, or a name appears twice. |
+| 2 | Incomplete | Evidence is missing or unreadable. |
+| 3 | Stale | The manifest still names an older version. |
+| 4 | Superseded | The manifest names a newer version. |
+
+When several apply, the first of conflict, incomplete, stale and superseded is returned. `--without-record` checks a release made before build records existed (1.4.4 and earlier) and can never return 0. No result verifies a signature or shows what is hosted now.
+
 ## Build outputs and recovery
 
 - `build/` is scratch. Every build that passes environment validation deletes it, including the previous launch smoke logs. Copy anything you need from it before building.
@@ -128,7 +159,7 @@ The record is not part of the ZIP and is not uploaded by the mirror. It moves to
 | Prepare | `scripts\release-check.ps1` | Package index |
 | Sign | `scripts\release-check.ps1 -Release`, one complete run | Package index, certificate, timestamp |
 | Publish | By hand, after an explicit owner decision | GitHub release, then the mirror |
-| Verify | By hand, with approval for each hosted read | Hosted reads |
+| Verify | `python scripts\release_distribution.py verify` on saved files | None; saving the files needs approved hosted reads |
 
 Signing is not a separate step: it happens inside one complete release run. `scripts/build_core.ps1` refuses unknown switches, and signed builds also refuse `-Version`, `-Name`, `-Company`, `-Product` and `-Desc`. `-Release` is the supported spelling for a release; `-Sign` without `-Bundle` stays for compatibility.
 
