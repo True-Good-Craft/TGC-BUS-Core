@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+### Windows launcher test stability (1.4.4.38)
+- Isolate the optional Git scan in the disposable launcher fixtures. Close standard input and use the same bounded Windows startup timeout across cases. Database and launcher assertions are unchanged.
+
 ### Packaging analysis isolation (1.4.4.37)
 - Redirect application state created by PyInstaller analysis to a scratch profile and restore the caller environment even if analysis fails.
 

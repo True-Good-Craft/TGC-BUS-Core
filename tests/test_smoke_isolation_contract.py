@@ -181,6 +181,8 @@ def test_launch_database_handoff(tmp_path: Path, case: str) -> None:
     if case == "blocked":
         expected.parent.touch()
     command = (
+        # Git is absent from this fixture's PATH. Avoid command discovery for the optional SPDX scan.
+        "function git { return }; "
         "$before = $env:BUS_DB; "
         f"& '.\\dev tree\\scripts\\launch.ps1'{args}; "
         "if ($env:BUS_DB -cne $before) { exit 9 }; exit $LASTEXITCODE"
@@ -188,7 +190,7 @@ def test_launch_database_handoff(tmp_path: Path, case: str) -> None:
     result = subprocess.run(
         [str(ps / "powershell.exe"), "-NoProfile", "-NonInteractive", "-ExecutionPolicy",
          "Bypass", "-Command", command], cwd=tmp_path, env=env,
-        capture_output=True, text=True, errors="replace", timeout=30,
+        stdin=subprocess.DEVNULL, capture_output=True, text=True, errors="replace", timeout=60,
     )
     if case == "blocked":
         assert result.returncode != 0 and not capture.exists()
@@ -310,6 +312,8 @@ def _run_launch_with_recorder(
                BUS_DB="inherited/db.sqlite",
                CALLS=str(tmp_path / "calls.txt"), CAPTURE=str(tmp_path / "selected.txt"))
     command = (
+        # Git is absent from this fixture's PATH. Avoid command discovery for the optional SPDX scan.
+        "function git { return }; "
         "$watched = { @($env:BUS_DB, $env:BUS_DEV, $env:PYTHONUTF8, $env:PYTHONPATH, "
         "(Get-Location).Path) -join '|' }; "
         "$before = & $watched; "
