@@ -1,14 +1,19 @@
 # Copyright (C) 2025-2026 True Good Craft
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""Offline checks on release distribution evidence.
+"""Offline checks on release distribution evidence, and the publication handoff.
 
 ``verify`` compares saved files about one release: the build record, the resolved tag,
 the release metadata, the manifest and the downloaded ZIP. It reads only the files named
 on the command line. It makes no requests, runs no Git and writes nothing. It does not
-verify signatures, and saved files do not show what is hosted now.
+verify signatures, and saved files do not show what is hosted now. Its exit codes are
+0 consistent, 1 conflicting evidence, 2 incomplete evidence, 3 the manifest is behind
+this release, 4 the manifest has moved past it.
 
-Exit codes: 0 consistent, 1 conflicting evidence, 2 incomplete evidence, 3 the manifest
-is behind this release, 4 the manifest has moved past it.
+``receipt`` is for the release gate alone, after every check has passed. ``handoff``
+compares that receipt, the build record and the files in dist/, then writes a publication
+request under publication/<version>/. A request is not an approval or proof of
+authenticity, and neither command publishes or contacts anything. Their exit codes are
+0 written, 1 refused, 2 unable to determine.
 """
 from __future__ import annotations
 
@@ -16,11 +21,17 @@ import argparse
 import codecs
 import hashlib
 import json
+import os
 import re
 import sys
+import tempfile
 import zipfile
+from datetime import datetime, timezone
 from pathlib import Path
 
+from release_preflight import Unreadable, _is_redirection, read_source
+
+ROOT = Path(__file__).resolve().parents[1]
 CONSISTENT, CONFLICT, INCOMPLETE, STALE, SUPERSEDED = range(5)
 PRODUCT = "BUS-Core"
 DOWNLOAD_BASE = "https://lighthouse.buscore.ca/releases/"
@@ -447,6 +458,208 @@ VERDICTS = {
 }
 
 
+# --- The gate receipt and the publication handoff ------------------------------
+
+WRITTEN, REFUSED, UNDETERMINED = range(3)
+STAMP = "%Y-%m-%dT%H:%M:%SZ"
+
+
+class Refusal(Exception):
+    """The evidence does not support writing anything."""
+
+
+def _now() -> str:
+    return datetime.now(timezone.utc).strftime(STAMP)
+
+
+def _time(value: object, label: str) -> datetime:
+    try:
+        return datetime.strptime(value, STAMP)
+    except (TypeError, ValueError) as exc:
+        raise Refusal(f"{label} is not a UTC time.") from exc
+
+
+def _plain_folder(path: Path) -> None:
+    """A link or junction could point the evidence somewhere else."""
+    try:
+        details = os.lstat(path)
+    except FileNotFoundError:
+        return
+    if _is_redirection(details):
+        raise Refusal(f"{path.name} is a link or junction.")
+
+
+def _load(path: Path, missing: str) -> tuple[bytes, dict]:
+    try:
+        data = path.read_bytes()
+    except FileNotFoundError as exc:
+        raise Refusal(missing) from exc
+    report = Report()
+    value = _object(report, data, path.name)
+    if value is None:
+        raise Refusal(f"{path.name} cannot be used. {' '.join(report.lines)}")
+    return data, value
+
+
+def _refuse_problems(report: Report) -> None:
+    problems = [line for line in report.lines if line.startswith(("[CONFLICT]", "[MISSING]"))]
+    if problems:
+        raise Refusal(" ".join(problems))
+
+
+def check_build(dist: Path, version: str) -> tuple[bytes, dict, str, dict]:
+    """The record describes a signed release and dist/ still holds those exact bytes."""
+    _plain_folder(dist)
+    data, record = _load(
+        dist / f"{PRODUCT}-{version}.build.json", f"There is no build record for {version} in dist/."
+    )
+    report = Report()
+    commit, executable = check_record(report, record, version)
+    _refuse_problems(report)
+
+    bundle = None
+    for item in record["artifacts"]:
+        name = item["name"]
+        path = dist / name
+        if Path(name).name != name or not path.is_file() or path.is_symlink():
+            raise Refusal(f"{name} is not a file in dist/.")
+        with path.open("rb") as stream:
+            size, digest = _hash(stream)
+        if (item.get("bytes"), item.get("sha256")) != (size, digest):
+            raise Refusal(f"{name} in dist/ differs from the build record.")
+        if name == f"{PRODUCT}-{version}.zip":
+            bundle = {"name": name, "bytes": size, "sha256": digest}
+    check_archive(report, str(dist / bundle["name"]), version, executable)
+    _refuse_problems(report)
+    return data, record, commit, bundle
+
+
+def write_new(path: Path, content: dict) -> None:
+    """Write through a temporary file and never replace an existing one."""
+    handle, temporary = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
+    try:
+        with os.fdopen(handle, "w", encoding="utf-8", newline="\n") as stream:
+            json.dump(content, stream, indent=2)
+            stream.write("\n")
+        if path.exists():
+            raise FileExistsError(f"{path.name} already exists")
+        os.rename(temporary, path)
+    finally:
+        if os.path.exists(temporary):
+            os.unlink(temporary)
+
+
+def receipt(root: Path, dist: Path, version: str, *, invocation: str, started: str, commit: str) -> str:
+    """Record that this run of the release gate passed for these bytes."""
+    data, record, recorded, _ = check_build(dist, version)
+    if recorded != commit:
+        raise Refusal("The build record names another commit than this gate run checked.")
+    if _time(record.get("built_at_utc"), "Build record time") < _time(started, "Gate start"):
+        raise Refusal("The build record is older than this gate run.")
+    source = read_source(root)
+    if source["head"] != commit or source["changed"] or source["ignored"] or source["hidden"]:
+        raise Refusal("The source is no longer the clean commit that was checked.")
+    name = f"{PRODUCT}-{version}.gate.json"
+    write_new(dist / name, {
+        "schema": 1,
+        "kind": "release-gate-receipt",
+        "invocation": invocation,
+        "gate_started_utc": started,
+        "passed_at_utc": _now(),
+        "version": version,
+        "commit": commit,
+        "record": {"name": f"{PRODUCT}-{version}.build.json", "sha256": hashlib.sha256(data).hexdigest()},
+    })
+    return name
+
+
+def handoff(root: Path, version: str) -> list[str]:
+    """Compare receipt, record and current bytes, then write one publication request."""
+    dist = root / "dist"
+    _plain_folder(dist)
+    passed, gate = _load(
+        dist / f"{PRODUCT}-{version}.gate.json",
+        f"There is no release gate receipt for {version}. Only a passed release-check.ps1 -Release writes one.",
+    )
+    data, record, commit, bundle = check_build(dist, version)
+    record_digest = hashlib.sha256(data).hexdigest()
+
+    expected = {"schema": 1, "kind": "release-gate-receipt", "version": version}
+    if any(gate.get(key) != value for key, value in expected.items()):
+        raise Refusal("The receipt is not a release gate receipt for this version.")
+    if gate.get("record") != {"name": f"{PRODUCT}-{version}.build.json", "sha256": record_digest}:
+        raise Refusal("The receipt was written for a different build record.")
+    if gate.get("commit") != commit:
+        raise Refusal("The receipt and the build record name different commits.")
+    built = _time(record.get("built_at_utc"), "Build record time")
+    if not _time(gate.get("gate_started_utc"), "Gate start") <= built <= _time(gate.get("passed_at_utc"), "Gate pass"):
+        raise Refusal("The build record was not written during the gate run in the receipt.")
+    if read_source(root)["head"] != commit:
+        raise Refusal(f"HEAD is not the built commit {commit}.")
+
+    folder = root / "publication" / version
+    _plain_folder(folder.parent)
+    _plain_folder(folder)
+    folder.mkdir(parents=True, exist_ok=True)
+    lines = []
+    for earlier in sorted(folder.glob("request-*.json")):
+        try:
+            named = json.loads(earlier.read_text(encoding="utf-8"))["asset"]["sha256"]
+        except (OSError, ValueError, KeyError, TypeError):
+            lines.append(f"[WARN] An earlier request cannot be read: {earlier.name}.")
+            continue
+        if named != bundle["sha256"]:
+            lines.append(
+                f"[WARN] {earlier.name} names a different ZIP for {version}. "
+                "If anything was published, do not reuse the version."
+            )
+    if list(folder.glob(".*.tmp")):
+        lines.append("[WARN] An interrupted write left a temporary file. It is not a request.")
+
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    number = 1
+    while (target := folder / f"request-{stamp}-{bundle['sha256'][:12]}-{number}.json").exists():
+        number += 1
+    write_new(target, {
+        "schema": 1,
+        "kind": "publication-request",
+        "created_utc": _now(),
+        "version": version,
+        "commit": commit,
+        "tag": f"v{version}",
+        "asset": bundle,
+        "record_sha256": record_digest,
+        "receipt_sha256": hashlib.sha256(passed).hexdigest(),
+        "gate_invocation": gate.get("invocation"),
+    })
+    return lines + [
+        f"[INFO] Publication request written: publication/{version}/{target.name}",
+        f"[INFO] Intended actions, each needing its own owner approval: tag v{version} at {commit}; "
+        f"a GitHub release with {bundle['name']} (SHA-256 {bundle['sha256']}) attached. "
+        "Publishing that release starts the mirror.",
+        "[INFO] This is a request, not an approval or proof of authenticity. Nothing was published or contacted.",
+    ]
+
+
+def _write_command(options: argparse.Namespace) -> int:
+    try:
+        if options.command == "receipt":
+            name = receipt(
+                ROOT, Path(options.dist), options.version, invocation=options.invocation,
+                started=options.started_utc, commit=options.commit,
+            )
+            print(f"[INFO] Release gate receipt written: {name}")
+        else:
+            print("\n".join(handoff(ROOT, options.version)))
+    except Refusal as exc:
+        print(f"[BLOCKED] {exc} Nothing was written.")
+        return REFUSED
+    except (Unreadable, OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
+        print(f"[UNKNOWN] The {options.command} could not be completed ({type(exc).__name__}: {exc}).")
+        return UNDETERMINED
+    return WRITTEN
+
+
 def _version(value: str) -> str:
     if not VERSION_RE.fullmatch(value):
         raise argparse.ArgumentTypeError("expected X.Y.Z")
@@ -470,6 +683,12 @@ def _parser() -> argparse.ArgumentParser:
     check.add_argument("--manifest", help="saved manifest, byte for byte")
     check.add_argument("--download", help="ZIP saved from the manifest URL")
     check.add_argument("--asset", help="ZIP saved from the GitHub release")
+    passed = commands.add_parser("receipt", help="for release-check.ps1 only", allow_abbrev=False)
+    passed.add_argument("--version", type=_version, required=True)
+    for option in ("--dist", "--invocation", "--started-utc", "--commit"):
+        passed.add_argument(option, required=True)
+    request = commands.add_parser("handoff", help="write a local publication request", allow_abbrev=False)
+    request.add_argument("--version", type=_version, required=True)
     return parser
 
 
@@ -477,6 +696,8 @@ def main(argv: list[str] | None = None) -> int:
     for stream in (sys.stdout, sys.stderr):
         stream.reconfigure(errors="backslashreplace")
     options = _parser().parse_args(argv)
+    if options.command != "verify":
+        return _write_command(options)
     try:
         report = verify(
             options.version, record=options.record, release=options.release, tag_ref=options.tag_ref,

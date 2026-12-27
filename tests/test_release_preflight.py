@@ -41,6 +41,7 @@ COPIED = (
     "core/ui/shell.html",
     "scripts/_win_version_info.txt",
     "scripts/release_preflight.py",
+    "scripts/release_distribution.py",
     "scripts/validate_change_trace.py",
     "scripts/validate_version_governance.py",
     "scripts/sync_version.py",
@@ -85,7 +86,7 @@ class Repo:
         for name in COPIED:
             (self.root / name).parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(REPO_ROOT / name, self.root / name)
-        self.write(".gitignore", "__pycache__/\n*.pyc\n*.log\n.env\ndist/\nbuild/\ndist-previous/\n")
+        self.write(".gitignore", "__pycache__/\n*.pyc\n*.log\n.env\ndist/\nbuild/\ndist-previous/\npublication/\n")
         self.write("core/version.py", _version_py(1))
         self.write("core/app.py", "VALUE = 1\n")
         self.write("tgc/settings.py", "VALUE = 1\n")

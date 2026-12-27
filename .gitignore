@@ -5,6 +5,8 @@ __pycache__/
 .buildozer/
 dist/
 dist-previous/
+# Local publication requests from the release handoff.
+publication/
 build/
 .eggs/
 *.egg-info/

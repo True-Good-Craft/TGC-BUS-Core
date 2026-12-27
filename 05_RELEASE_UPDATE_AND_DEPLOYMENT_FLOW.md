@@ -112,6 +112,14 @@ The source is read again before the record is written. A change during the build
 
 The record is not part of the ZIP and is not uploaded by the mirror. It moves to `dist-previous/` with the other outputs. It does not show that the release gate passed or that the build can be reproduced byte for byte.
 
+## Gate receipt and handoff
+
+A passed `release-check.ps1 -Release` writes `dist/BUS-Core-<VERSION>.gate.json` after its last check. It holds the gate run's ID and start time, the pass time, the version, the source commit and the SHA-256 of the build record. A direct `build_core.ps1` run, a plan and an unsigned gate never write it. Every release attempt first renames an earlier receipt to `*.retired-<time>`, so a failed attempt leaves none in place.
+
+`scripts/release_distribution.py handoff --version X.Y.Z` refuses unless the receipt matches the build record, the record describes a signed release of that version, the files in `dist/` and the executable inside the ZIP still match the record, and `HEAD` is the built commit. It then writes a new `publication/<VERSION>/request-<time>-<digest>-<n>.json` through a temporary file. Earlier requests are kept, and a request naming a different ZIP for the same version is reported. `publication/` is ignored by Git and left out of the Docker context. Exit codes are 0 written, 1 refused and 2 unable to determine.
+
+A receipt and a request guard against mistakes. Anyone who can write the files can forge them. A request is not an approval or proof of authenticity, and nothing is published or contacted.
+
 ## Distribution check
 
 `scripts/release_distribution.py verify` compares saved evidence about one release. It makes no requests, runs no Git and writes nothing.
@@ -158,6 +166,7 @@ When several apply, the first of conflict, incomplete, stale and superseded is r
 | Plan | `scripts\release-check.ps1 -Plan [-Release]` | None |
 | Prepare | `scripts\release-check.ps1` | Package index |
 | Sign | `scripts\release-check.ps1 -Release`, one complete run | Package index, certificate, timestamp |
+| Hand off | `python scripts\release_distribution.py handoff --version X.Y.Z` | None; writes a local request |
 | Publish | By hand, after an explicit owner decision | GitHub release, then the mirror |
 | Verify | `python scripts\release_distribution.py verify` on saved files | None; saving the files needs approved hosted reads |
 
@@ -178,7 +187,8 @@ This is the order of owner decisions and operator actions for a Windows release.
 | 6 | Watch the checks that run before signing. | `[PASS] Launch smoke (unsigned-versioned)`. Nothing is signed yet. |
 | 7 | **Signing.** After `[INFO] Signing versioned EXE`, respond to any prompt from the certificate provider. If it fails or you are unsure, stop. | Nothing is retried automatically. |
 | 8 | Watch the checks on the signed file. | `[PASS] Launch smoke (signed-versioned)`, ZIP verification with SHA-256, `[PASS] Signature verified`, `[PASS] Bundle complete`, `[PASS] Release check passed`. |
-| 9 | Keep the ZIP and its [build record](#build-record). `dist/BUS-Core.exe` stays unsigned and is not distributed. | `[INFO] Build record written`. The record's commit matches step 2, `signed` is true, and it lists the ZIP SHA-256. |
+| 9 | Keep the ZIP, its [build record](#build-record) and the [gate receipt](#gate-receipt-and-handoff). `dist/BUS-Core.exe` stays unsigned and is not distributed. | `[INFO] Build record written` and `[INFO] Release gate receipt written`. The record's commit matches step 2, `signed` is true, and it lists the ZIP SHA-256. |
+| 9a | Run `python scripts\release_distribution.py handoff --version X.Y.Z`, which publishes nothing. | `[INFO] Publication request written`, naming the commit, tag and ZIP SHA-256. |
 | 10 | **Publication decision.** The owner approves the tag, the GitHub release and the attached ZIP together. Attach the ZIP before publishing. | Publishing the release starts the mirror at once. |
 | 11 | Watch the mirror run. Do not push to the default branch between creating the tag and publishing, because the tag must equal the branch head. | Every step of the run passes. |
 | 12 | With approval, check the hosted manifest and download. | The hosted version and SHA-256 match step 9. |

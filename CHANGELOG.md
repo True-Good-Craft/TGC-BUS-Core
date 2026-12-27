@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+### Gate receipt and publication handoff (1.4.4.35)
+- A passed `release-check.ps1 -Release` writes a receipt beside the build record, after its last check. Each release attempt first renames an earlier receipt, so a failed attempt leaves none in place. Direct builds, plans and unsigned gates write none.
+- `scripts/release_distribution.py handoff` compares the receipt, record, artifact bytes and `HEAD`, then writes a request under the ignored `publication/<VERSION>/`. It publishes and contacts nothing, and a request is not an approval.
+- Checked with disposable repositories and stand-ins only. No real gate, build or signing was run. Public version 1.4.4 is unchanged. Internal revision advanced from `1.4.4.34` to `1.4.4.35`.
+
 ### Offline distribution check (1.4.4.34)
 - `scripts/release_distribution.py verify` compares a release's build record, tag, release metadata, manifest and downloaded ZIP from saved files. It keeps conflicting, missing, stale and superseded evidence apart, and a release without a build record can never pass.
 - It makes no requests and verifies no signature. Tested with synthetic files only; the hosted formats are not yet confirmed. Public version 1.4.4 is unchanged. Internal revision advanced from `1.4.4.33` to `1.4.4.34`.

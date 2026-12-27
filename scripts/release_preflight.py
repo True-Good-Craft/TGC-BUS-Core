@@ -46,6 +46,7 @@ GATE_INPUTS = (
     BUILD_LOCK,
     "requirements-test-windows.lock.txt",
     "scripts/build_core.ps1",
+    "scripts/release_distribution.py",
     "scripts/smoke_isolated.ps1",
     "scripts/verify_release_artifact.py",
 )
@@ -502,6 +503,8 @@ def plan_stages(release: bool) -> list[str]:
             ("Signed launch smoke, ZIP and signature verification", "covered by the signing approval"),
         ]
     stages.append(("Build record", None))
+    if release:
+        stages.append(("Release gate receipt, only after every check passed", None))
     return [
         f"Stage {number}: {name}. Approval: {approval or 'none'}."
         for number, (name, approval) in enumerate(stages, 1)
@@ -569,6 +572,8 @@ def plan(root: Path, release: bool, trace_base: str | None, discard: bool) -> Re
     set_names = [name for name in BUILD_VARIABLES if name in os.environ]
     report.info(f"Build-related environment variables set (names only): {', '.join(set_names) or 'none'}.")
     plan_outputs(root, report, discard)
+    if release and any((root / "dist").glob("*.gate.json")):
+        report.info("Output: the earlier release receipt in dist/ would be renamed first.")
     for line in plan_stages(release):
         report.info(line)
     signing = ", the signature" if release else ""

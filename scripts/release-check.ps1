@@ -73,6 +73,7 @@ $BuildScript = Join-Path $PSScriptRoot 'build_core.ps1'
 $BuildLock = Join-Path $Root 'requirements-windows.lock.txt'
 $TestLock = Join-Path $Root 'requirements-test-windows.lock.txt'
 $PreflightScript = Join-Path $PSScriptRoot 'release_preflight.py'
+$DistributionScript = Join-Path $PSScriptRoot 'release_distribution.py'
 $SeedPython = if ([string]::IsNullOrWhiteSpace($BuildPythonPath)) {
   Join-Path $Root '.venv\Scripts\python.exe'
 } else {
@@ -105,7 +106,22 @@ if ($Plan) {
   exit $LASTEXITCODE
 }
 
-foreach ($requiredPath in @($SmokeScript, $BuildScript, $BuildLock, $TestLock, $PreflightScript)) {
+# An earlier receipt must not read as success for this release attempt, however the
+# attempt ends. It is renamed, not deleted.
+if ($Release -and (Test-Path -LiteralPath $DistDir -PathType Container)) {
+  if ((Get-Item -LiteralPath $DistDir -Force).Attributes -band [System.IO.FileAttributes]::ReparsePoint) {
+    throw "dist is a link or junction: $DistDir"
+  }
+  $RetiredStamp = [DateTime]::UtcNow.ToString('yyyyMMddTHHmmssfffZ', [System.Globalization.CultureInfo]::InvariantCulture)
+  foreach ($earlier in @(Get-ChildItem -LiteralPath $DistDir -File -Filter '*.gate.json')) {
+    Rename-Item -LiteralPath $earlier.FullName -NewName "$($earlier.Name).retired-$RetiredStamp" -ErrorAction Stop
+    Write-Host "[INFO] Set aside an earlier release receipt: $($earlier.Name)"
+  }
+}
+$GateInvocation = [guid]::NewGuid().ToString()
+$GateStarted = [DateTime]::UtcNow.ToString('yyyy-MM-ddTHH:mm:ssZ', [System.Globalization.CultureInfo]::InvariantCulture)
+
+foreach ($requiredPath in @($SmokeScript, $BuildScript, $BuildLock, $TestLock, $PreflightScript, $DistributionScript)) {
   if (!(Test-Path $requiredPath -PathType Leaf)) {
     throw "Missing release-check input: $requiredPath"
   }
@@ -289,6 +305,19 @@ try {
       throw "Release artifact signer '$actualThumbprint' did not match expected '$expectedThumbprint'."
     }
     $VerifiedArtifacts += $BundleArtifact
+
+    # Written last, and only here: a direct build, a plan and an unsigned gate never write it.
+    Invoke-NativeChecked `
+      -FilePath $VenvPython `
+      -Arguments @(
+        '-B', $DistributionScript, 'receipt',
+        '--dist', $DistDir,
+        '--version', $Version,
+        '--invocation', $GateInvocation,
+        '--started-utc', $GateStarted,
+        '--commit', $SourceEvidence.source.head
+      ) `
+      -Description 'Release gate receipt'
   }
 
   Write-Host '[PASS] Release check passed.' -ForegroundColor Green
