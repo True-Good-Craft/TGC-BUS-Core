@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Release checks for every signed build (1.4.4.32)
+- `scripts/build_core.ps1 -Sign` without `-Bundle` now gets the same checks as `-Release`: it also refuses a `v<VERSION>` tag at another commit, a missing `[VERSION]` changelog section and entries under `[Unreleased]`. The preflight's separate `signed` mode is removed.
+- Checked with disposable repositories and a stand-in interpreter only. No real build or signing was run. Public version 1.4.4 is unchanged. Internal revision advanced from `1.4.4.31` to `1.4.4.32`.
+
 ### Read-only release plan (1.4.4.31)
 - `scripts/release-check.ps1 -Plan [-Release] [-TraceBase <revision>]` reports blockers, proposed checks, output effects, needed approvals and the evidence that still needs execution, then exits before any setup. Exit code 0 is ready, 1 blocked and 2 unable to determine.
 - It writes nothing. There is no resume feature.

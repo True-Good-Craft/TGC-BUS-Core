@@ -554,9 +554,9 @@ if ($pyMM -ne "3.11") {
 # -----------------------------
 # Source preflight
 # -----------------------------
-# A signed build stops here on a source problem. An unsigned build only warns.
-# -Sign with -Bundle produces the release outputs, so it gets the release checks.
-$preflightMode = if ($Sign -and $Bundle) { "release" } elseif ($Sign.IsPresent) { "signed" } else { "unsigned" }
+# Every signed build gets the release checks and stops here on a problem. An
+# unsigned build only warns.
+$preflightMode = if ($Sign.IsPresent) { "release" } else { "unsigned" }
 $preflightArguments = @("-B", $preflightScript, "check", "--mode", $preflightMode)
 if ($PSBoundParameters.ContainsKey("TraceBase")) {
   $preflightArguments += "--trace-base=$TraceBase"

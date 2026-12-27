@@ -75,14 +75,14 @@ Release-mirror publication is not atomic: the versioned R2 release asset is uplo
 
 `scripts/release_preflight.py` runs before `scripts/release-check.ps1` creates an environment and again before `scripts/build_core.ps1` installs, writes or clears anything. It reads local Git data only and never fetches.
 
-| Condition | Unsigned | `-Sign` | `-Release`, or `-Sign -Bundle` |
-| --- | --- | --- | --- |
-| Staged, modified or untracked paths; ignored files under `core`, `tgc` or `license` other than Python caches; `assume-unchanged` or `skip-worktree` entries | Warns, records `dirty` | Refuses | Refuses |
-| No Git evidence | Warns, records `unknown` | Refuses | Refuses |
-| Shallow or grafted history | Warns | Refuses | Refuses |
-| No usable trace base, or the change trace against it fails | Warns | Refuses | Refuses |
-| Version governance, `sync_version.py check` or `refresh_locks.py check` fails | Gate only: fails | Refuses | Refuses |
-| `v<VERSION>` tag at another commit; no single `[VERSION]` changelog section; entries under `[Unreleased]` | Not checked | Not checked | Refuses |
+| Condition | Unsigned | Signed (`-Sign`, with or without `-Bundle`, or `-Release`) |
+| --- | --- | --- |
+| Staged, modified or untracked paths; ignored files under `core`, `tgc` or `license` other than Python caches; `assume-unchanged` or `skip-worktree` entries | Warns, records `dirty` | Refuses |
+| No Git evidence | Warns, records `unknown` | Refuses |
+| Shallow or grafted history | Warns | Refuses |
+| No usable trace base, or the change trace against it fails | Warns | Refuses |
+| Version governance, `sync_version.py check` or `refresh_locks.py check` fails | Gate only: fails | Refuses |
+| `v<VERSION>` tag at another commit; no single `[VERSION]` changelog section; entries under `[Unreleased]` | Not checked | Refuses |
 
 The trace base is the highest numeric stable `vX.Y.Z` tag below `VERSION`, and it must be a strict ancestor of `HEAD`. If there is no such tag, or it is not an ancestor, pass `-TraceBase <revision>` to either script. A first release needs it. An explicit base that cannot be used is refused in every mode.
 

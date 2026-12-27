@@ -204,7 +204,7 @@ def _skip_worktree(repo):
 def test_signed_builds_refuse_a_dirty_source_and_unsigned_records_it(repo, change, message):
     change(repo)
 
-    code, output, evidence = repo.preflight("signed")
+    code, output, evidence = repo.preflight("release")
     assert code == 1 and message in output and evidence is None, output
 
     code, output, evidence = repo.preflight("unsigned")
@@ -224,7 +224,7 @@ def test_python_caches_in_bundled_folders_are_allowed(repo):
 def test_missing_git_evidence_is_never_reported_as_clean(repo):
     (repo.root / ".git").rename(repo.holder / "moved-git")
 
-    code, output, evidence = repo.preflight("signed")
+    code, output, evidence = repo.preflight("release")
     assert code == 2 and "Git evidence is unavailable" in output and evidence is None, output
 
     code, output, evidence = repo.preflight("unsigned")
@@ -236,7 +236,7 @@ def test_a_shallow_history_is_refused(repo):
     head = repo.git("rev-parse", "HEAD")
     (repo.root / ".git" / "shallow").write_text(head + "\n", encoding="ascii")
 
-    code, output, _ = repo.preflight("signed")
+    code, output, _ = repo.preflight("release")
 
     assert code == 1 and "shallow" in output, output
 
@@ -273,7 +273,7 @@ def _unrelated_commit(repo) -> str:
 def test_an_unrelated_highest_tag_does_not_fall_back(repo):
     repo.git("tag", "v0.9.5", _unrelated_commit(repo))
 
-    code, output, _ = repo.preflight("signed")
+    code, output, _ = repo.preflight("release")
 
     assert code == 1 and "'v0.9.5' is not an ancestor of HEAD. Pass -TraceBase." in output, output
 
@@ -281,7 +281,7 @@ def test_an_unrelated_highest_tag_does_not_fall_back(repo):
 def test_a_base_tag_at_head_compares_nothing(repo):
     repo.git("tag", "v0.9.5", "HEAD")
 
-    code, output, _ = repo.preflight("signed")
+    code, output, _ = repo.preflight("release")
 
     assert code == 1 and "compares nothing" in output, output
 
@@ -303,12 +303,12 @@ def test_an_unsafe_explicit_base_is_refused(repo, explicit):
 def test_an_ambiguous_explicit_base_is_refused(repo):
     repo.git("branch", BASE_TAG, "HEAD~1")
 
-    code, output, _ = repo.preflight("signed", f"--trace-base={BASE_TAG}")
+    code, output, _ = repo.preflight("release", f"--trace-base={BASE_TAG}")
 
     assert code == 1 and "ambiguous" in output, output
 
 
-def test_an_existing_candidate_tag_elsewhere_blocks_a_release_only(repo):
+def test_an_existing_candidate_tag_elsewhere_blocks_a_signed_build_only(repo):
     repo.git("tag", f"v{VERSION}", "HEAD")
     code, output, _ = repo.preflight("release")
     assert code == 0, output  # a rebuild of the tagged commit
@@ -318,7 +318,7 @@ def test_an_existing_candidate_tag_elsewhere_blocks_a_release_only(repo):
 
     code, output, _ = repo.preflight("release")
     assert code == 1 and f"Tag v{VERSION} already exists at another commit" in output, output
-    code, output, evidence = repo.preflight("signed")
+    code, output, evidence = repo.preflight("unsigned")
     assert code == 0 and evidence["trace_base"]["ref"] == BASE_TAG, output
 
 
@@ -330,15 +330,15 @@ def test_an_existing_candidate_tag_elsewhere_blocks_a_release_only(repo):
         (UNRELEASED + RELEASED + RELEASED, "found 2"),
     ],
 )
-def test_the_changelog_is_checked_for_a_release_only(repo, changelog, message):
+def test_the_changelog_is_checked_for_a_signed_build_only(repo, changelog, message):
     repo.write("core/version.py", _version_py(3))
     repo.write("CHANGELOG.md", changelog)
     repo.commit("changelog")
 
     code, output, _ = repo.preflight("release")
     assert code == 1 and message in output, output
-    code, output, _ = repo.preflight("signed")
-    assert code == 0, output
+    code, output, _ = repo.preflight("unsigned")
+    assert code == 0 and message not in output, output
 
 
 def test_a_failed_release_range_trace(repo):
@@ -346,7 +346,7 @@ def test_a_failed_release_range_trace(repo):
     repo.bump(1)
     repo.commit("revision not advanced")
 
-    code, output, _ = repo.preflight("signed")
+    code, output, _ = repo.preflight("release")
     assert code == 1 and f"Change trace against {BASE_TAG} failed" in output, output
 
     code, output, evidence = repo.preflight("unsigned")
@@ -372,7 +372,7 @@ def test_stale_mirrors_and_locks_block_signed_builds(repo, relative, old, new, m
     repo.bump(3)
     repo.commit("stale")
 
-    code, output, _ = repo.preflight("signed")
+    code, output, _ = repo.preflight("release")
 
     assert code == 1 and message in output, output
 
@@ -382,7 +382,7 @@ def test_a_missing_check_script_is_not_skipped(repo):
     repo.bump(3)
     repo.commit("removed")
 
-    code, output, _ = repo.preflight("signed")
+    code, output, _ = repo.preflight("release")
 
     assert code == 2 and "scripts/sync_version.py is missing" in output, output
 
@@ -465,15 +465,40 @@ def test_signed_wrappers_refuse_before_any_side_effect(repo, script, arguments):
     assert _untouched(repo)
 
 
-@WINDOWS_ONLY
-def test_sign_with_bundle_gets_the_release_checks(repo):
-    _with_build_scripts(repo).git("tag", f"v{VERSION}", BASE_TAG + "^{commit}")
+def _used_tag(repo):
+    repo.git("tag", f"v{VERSION}", BASE_TAG + "^{commit}")
 
-    code, output, calls = _wrapper(repo, "build_core.ps1", "-Sign", "-Bundle")
-    assert code != 0 and "already exists at another commit" in output, output
-    assert len(calls) == 1 and _untouched(repo)
+
+def _pending_entries(repo):
+    repo.write("core/version.py", _version_py(4))
+    repo.write("CHANGELOG.md", "# Changelog\n\n## [Unreleased]\n\n- pending\n\n" + RELEASED)
+    repo.git("add", "core/version.py", "CHANGELOG.md")
+    repo.git("commit", "-q", "-m", "pending entries")
+
+
+@WINDOWS_ONLY
+@pytest.mark.parametrize("arguments", [("-Sign",), ("-Sign", "-Bundle")])
+@pytest.mark.parametrize(
+    ("change", "message"),
+    [(_used_tag, "already exists at another commit"), (_pending_entries, "entries under Unreleased")],
+)
+def test_every_signed_build_gets_the_tag_and_changelog_rules(repo, arguments, change, message):
+    change(_with_build_scripts(repo))
+
+    code, output, calls = _wrapper(repo, "build_core.ps1", *arguments)
+
+    assert code != 0 and message in output, output
+    assert len(calls) == 1 and calls[0].startswith("-c "), calls
+    assert _untouched(repo)
+
+
+@WINDOWS_ONLY
+def test_a_lone_sign_on_a_releasable_source_passes_the_preflight(repo):
+    _with_build_scripts(repo)
 
     code, output, calls = _wrapper(repo, "build_core.ps1", "-Sign")
+
+    assert "Source preflight refused" not in output, output
     assert any("pip install" in call for call in calls), output
 
 

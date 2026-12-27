@@ -4,8 +4,8 @@
 
 ``check`` reads Git state and version files and runs the offline repository checks. It
 installs nothing, fetches nothing and writes nothing to the repository. Its modes are
-``unsigned`` (warns about source problems), ``signed`` (refuses them) and ``release``
-(also checks the candidate tag and the changelog).
+``unsigned`` (warns about source problems) and ``release``, used for every signed build
+(refuses them and also checks the candidate tag and the changelog).
 
 ``plan`` adds what the release gate would do to the same decisions, and writes nothing.
 
@@ -36,7 +36,7 @@ from validate_version_governance import read_version_constant
 
 ROOT = Path(__file__).resolve().parents[1]
 READY, BLOCKED, UNKNOWN = 0, 1, 2
-MODES = ("unsigned", "signed", "release")
+MODES = ("unsigned", "release")
 # Folders whose files can end up in the frozen executable or the release ZIP.
 BUNDLED_ROOTS = ("core", "tgc", "license")
 EVIDENCE_PREFIX = "PREFLIGHT-EVIDENCE="
