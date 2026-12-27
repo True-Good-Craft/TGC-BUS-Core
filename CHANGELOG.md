@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+### Windows build record (1.4.4.30)
+- A successful build now writes `dist/BUS-Core-<version>.build.json` beside the artifacts: source commit and state, trace base, versions, lock digest, tool versions, and the size, SHA-256 and signature status of each artifact.
+- The build reads the source again before writing it, and fails without a record if the source changed, a signature status contradicts the build or the ZIP holds a different executable.
+- Checked with synthetic outputs and disposable repositories only. No real build was run. Public version 1.4.4 is unchanged. Internal revision advanced from `1.4.4.29` to `1.4.4.30`.
+
 ### Source preflight and release trace base (1.4.4.29)
 - Added `scripts/release_preflight.py`, a read-only check that `scripts/release-check.ps1` and `scripts/build_core.ps1` run before any install, write or cleanup.
 - `-Sign` and `-Release` now refuse a dirty or hidden working-tree state, ignored files in bundled folders, shallow or missing history, a failed change trace, and failed version mirror or lock checks. Release outputs also require an unused `v<VERSION>` tag, a `[VERSION]` changelog section and an empty `[Unreleased]`. Unsigned builds warn and continue.

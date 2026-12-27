@@ -1,12 +1,14 @@
 # Copyright (C) 2025-2026 True Good Craft
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""Read-only source preflight for Windows builds.
+"""Source preflight and build record for Windows builds.
 
-Reads Git state and version files and runs the offline repository checks. It installs
-nothing, fetches nothing and writes nothing to the repository.
+``check`` reads Git state and version files and runs the offline repository checks. It
+installs nothing, fetches nothing and writes nothing to the repository. Its modes are
+``unsigned`` (warns about source problems), ``signed`` (refuses them) and ``release``
+(also checks the candidate tag and the changelog).
 
-Modes: ``unsigned`` warns about source problems, ``signed`` refuses them, and
-``release`` also checks the candidate tag and the changelog.
+``record`` reads the source again after a build. Only if nothing changed and the
+artifacts agree does it write one JSON record beside them.
 
 Exit codes: 0 ready, 1 blocked, 2 unable to determine.
 """
@@ -17,9 +19,13 @@ import hashlib
 import importlib.util
 import json
 import os
+import platform
 import re
 import subprocess
 import sys
+import tempfile
+import zipfile
+from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
 
 from validate_version_governance import read_version_constant
@@ -30,6 +36,7 @@ MODES = ("unsigned", "signed", "release")
 # Folders whose files can end up in the frozen executable or the release ZIP.
 BUNDLED_ROOTS = ("core", "tgc", "license")
 EVIDENCE_PREFIX = "PREFLIGHT-EVIDENCE="
+BUILD_LOCK = "requirements-windows.lock.txt"
 NUMBER = r"(0|[1-9][0-9]*)"
 VERSION_RE = re.compile(rf"{NUMBER}\.{NUMBER}\.{NUMBER}")
 TAG_RE = re.compile(rf"v{VERSION_RE.pattern}")
@@ -398,6 +405,138 @@ def evaluate(
     return report
 
 
+def require_unchanged_source(root: Path, recorded: dict) -> None:
+    """Refuse if the source differs from what the preflight saw before the build."""
+    before = {key: value for key, value in recorded.items() if key != "status"}
+    try:
+        now = read_source(root)
+    except Unreadable as exc:
+        if recorded.get("status") == "unknown":
+            return
+        raise Unreadable(f"the source cannot be read again: {exc}") from exc
+    if recorded.get("status") == "unknown":
+        raise Refused("Git evidence appeared during the build.")
+    changed = sorted(key for key in {*before, *now} if before.get(key) != now.get(key))
+    if changed:
+        raise Refused(f"The source changed during the build ({', '.join(changed)}).")
+
+
+def _artifact(dist: Path, name: str, status: str) -> dict[str, object]:
+    path = dist / name
+    if Path(name).name != name or not path.is_file():
+        raise Refused(f"Artifact is missing: {name}")
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        for block in iter(lambda: stream.read(1 << 20), b""):
+            digest.update(block)
+    return {
+        "name": name,
+        "bytes": path.stat().st_size,
+        "sha256": digest.hexdigest(),
+        "signature_status": status,
+    }
+
+
+def describe_artifacts(
+    dist: Path, name: str, version: str, signed: bool, statuses: dict[str, str]
+) -> list[dict[str, object]]:
+    """Hash each artifact and refuse any that disagrees with the kind of build."""
+    plain, versioned, bundle = f"{name}.exe", f"{name}-{version}.exe", f"{name}-{version}.zip"
+    if not {plain, versioned} <= set(statuses) <= {plain, versioned, bundle}:
+        raise Refused(f"Expected {plain}, {versioned} and optionally {bundle}, got {sorted(statuses)}.")
+    found = {item: _artifact(dist, item, status) for item, status in statuses.items()}
+
+    if statuses[plain] == "Valid":
+        raise Refused(f"{plain} is the unsigned copy but reports a valid signature.")
+    if signed and statuses[versioned] != "Valid":
+        raise Refused(f"{versioned} was to be signed but reports '{statuses[versioned]}'.")
+    if not signed and statuses[versioned] == "Valid":
+        raise Refused(f"{versioned} reports a valid signature in an unsigned build.")
+    if not signed and found[plain]["sha256"] != found[versioned]["sha256"]:
+        raise Refused(f"{versioned} is not a copy of {plain}.")
+
+    if bundle in found:
+        try:
+            with zipfile.ZipFile(dist / bundle) as archive:
+                packed = hashlib.sha256(archive.read(versioned)).hexdigest()
+        except (KeyError, OSError, zipfile.BadZipFile) as exc:
+            raise Refused(f"{bundle} cannot be read for {versioned} ({type(exc).__name__}).") from exc
+        if packed != found[versioned]["sha256"]:
+            raise Refused(f"{bundle} holds a different {versioned}.")
+        # A ZIP carries no signature of its own. Record what is inside it.
+        found[bundle]["signature_status"] = "NotApplicable"
+        found[bundle]["executable"] = {"name": versioned, "signature_status": statuses[versioned]}
+    return [found[item] for item in (plain, versioned, bundle) if item in found]
+
+
+def build_record(
+    root: Path, evidence: dict, dist: Path, *, name: str, effective_version: str,
+    pyinstaller_version: str, signed: bool, statuses: dict[str, str],
+) -> dict[str, object]:
+    if signed != (evidence["mode"] != "unsigned"):
+        raise Refused("The signing state does not match the preflight mode.")
+    source = evidence["source"]
+    if signed and source.get("status") != "clean":
+        raise Refused("A signed build needs a clean source.")
+    require_unchanged_source(root, source)
+    base = evidence.get("trace_base")
+    return {
+        "schema": 1,
+        "built_at_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "mode": evidence["mode"],
+        "signed": signed,
+        "public_version": evidence["version"],
+        "effective_version": effective_version,
+        "internal_version": evidence["internal_version"],
+        "source": {
+            "status": source["status"],
+            "commit": source.get("head"),
+            "tree": source.get("tree"),
+            "changed_paths": [path for _, path in source.get("changed", [])],
+            "ignored_bundled_paths": source.get("ignored", []),
+            "hidden_paths": source.get("hidden", []),
+        },
+        "trace_base": {"ref": base["ref"], "commit": base["commit"]} if base else None,
+        "dependency_lock": {"file": BUILD_LOCK, "sha256": _digest(root / BUILD_LOCK)},
+        "tools": {"python": platform.python_version(), "pyinstaller": pyinstaller_version},
+        "artifacts": describe_artifacts(dist, name, effective_version, signed, statuses),
+    }
+
+
+def write_record(path: Path, record: dict[str, object]) -> None:
+    """Write through a temporary file, so a failure leaves no partial record."""
+    handle, temporary = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
+    try:
+        with os.fdopen(handle, "w", encoding="utf-8", newline="\n") as stream:
+            json.dump(record, stream, indent=2)
+            stream.write("\n")
+        os.replace(temporary, path)
+    finally:
+        if os.path.exists(temporary):
+            os.unlink(temporary)
+
+
+def record_build(root: Path, options: argparse.Namespace) -> int:
+    dist = Path(options.dist)
+    target = dist / f"{options.name}-{options.effective_version}.build.json"
+    try:
+        evidence = json.loads(Path(options.evidence).read_text(encoding="utf-8-sig"))
+        statuses = dict(item.rsplit("=", 1) for item in options.artifact)
+        record = build_record(
+            root, evidence, dist, name=options.name, effective_version=options.effective_version,
+            pyinstaller_version=options.pyinstaller_version, signed=options.signed, statuses=statuses,
+        )
+        write_record(target, record)
+    except Refused as exc:
+        print(f"[BLOCKED] {exc} No build record was written.")
+        return BLOCKED
+    except (Unreadable, OSError, ValueError, KeyError, TypeError) as exc:
+        print(f"[UNKNOWN] The build cannot be recorded ({type(exc).__name__}: {exc}). No build record was written.")
+        return UNKNOWN
+    print(f"[INFO] Build record written: {target.name}")
+    return READY
+
+
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="release_preflight.py", description="Read-only build source preflight.", allow_abbrev=False
@@ -406,6 +545,11 @@ def _parser() -> argparse.ArgumentParser:
     check = commands.add_parser("check", help="check the source before a build", allow_abbrev=False)
     check.add_argument("--mode", choices=MODES, required=True)
     check.add_argument("--trace-base")
+    record = commands.add_parser("record", help="record a finished build", allow_abbrev=False)
+    for option in ("--evidence", "--dist", "--name", "--effective-version", "--pyinstaller-version"):
+        record.add_argument(option, required=True)
+    record.add_argument("--signed", action="store_true")
+    record.add_argument("--artifact", action="append", required=True, metavar="NAME=STATUS")
     return parser
 
 
@@ -413,6 +557,8 @@ def main(argv: list[str] | None = None, root: Path | None = None) -> int:
     for stream in (sys.stdout, sys.stderr):
         stream.reconfigure(errors="backslashreplace")
     options = _parser().parse_args(argv)
+    if options.command == "record":
+        return record_build(root or ROOT, options)
     report = evaluate(root or ROOT, options.mode, options.trace_base)
     print("\n".join(report.lines))
     if report.code == READY:

@@ -8,16 +8,26 @@ passes only the preflight to real Python. Nothing is built, installed or fetched
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import shutil
 import subprocess
 import sys
+import zipfile
+from datetime import datetime
 from pathlib import Path
 
 import pytest
 
-from scripts.validate_version_governance import read_version_constant
+# The scripts import each other by module name, as they do when run directly.
+SCRIPT_DIR = Path(__file__).resolve().parents[1] / "scripts"
+sys.path.insert(0, str(SCRIPT_DIR))
+try:
+    import release_preflight
+    from validate_version_governance import read_version_constant
+finally:
+    sys.path.remove(str(SCRIPT_DIR))
 
 pytestmark = pytest.mark.integration
 
@@ -488,6 +498,280 @@ def test_the_build_script_passes_the_explicit_base_on(repo):
 
     code, output, calls = _wrapper(repo, "build_core.ps1", "-Release", "-TraceBase", "HEAD")
     assert code != 0 and "compares nothing" in output and len(calls) == 1, output
+
+
+# --- The build record ----------------------------------------------------------
+
+EXE = b"MZ synthetic executable"
+
+
+def _built(repo: Repo, mode: str = "unsigned", version: str = VERSION) -> tuple[Path, dict]:
+    """Preflight evidence plus synthetic outputs in an ignored dist/."""
+    code, output, evidence = repo.preflight(mode)
+    assert code == 0, output
+    dist = repo.root / "dist"
+    dist.mkdir()
+    signed = mode != "unsigned"
+    final = EXE + (b" signed" if signed else b"")
+    (dist / "BUS-Core.exe").write_bytes(EXE)
+    (dist / f"BUS-Core-{version}.exe").write_bytes(final)
+    with zipfile.ZipFile(dist / f"BUS-Core-{version}.zip", "w") as archive:
+        archive.writestr(f"BUS-Core-{version}.exe", final)
+    return dist, evidence
+
+
+def _statuses(mode: str = "unsigned", version: str = VERSION) -> dict[str, str]:
+    return {
+        "BUS-Core.exe": "NotSigned",
+        f"BUS-Core-{version}.exe": "NotSigned" if mode == "unsigned" else "Valid",
+        f"BUS-Core-{version}.zip": "NotApplicable",
+    }
+
+
+def _record(repo: Repo, evidence: dict, statuses: dict[str, str], *, signed: bool = False,
+            version: str = VERSION) -> tuple[int, str, dict | None]:
+    source = repo.holder / "evidence.json"
+    source.write_text(json.dumps(evidence), encoding="utf-8")
+    result = subprocess.run(
+        [sys.executable, "-B", str(repo.root / "scripts" / "release_preflight.py"), "record",
+         "--evidence", str(source), "--dist", str(repo.root / "dist"), "--name", "BUS-Core",
+         "--effective-version", version, "--pyinstaller-version", "6.21.0",
+         *(["--signed"] if signed else []),
+         *[f"--artifact={name}={status}" for name, status in statuses.items()]],
+        cwd=repo.holder, env=repo.env, capture_output=True, text=True, errors="replace", timeout=90,
+    )
+    target = repo.root / "dist" / f"BUS-Core-{version}.build.json"
+    record = json.loads(target.read_text(encoding="utf-8")) if target.exists() else None
+    return result.returncode, result.stdout + result.stderr, record
+
+
+def _no_record(repo: Repo) -> bool:
+    return not [path.name for path in (repo.root / "dist").iterdir() if "build.json" in path.name]
+
+
+@pytest.mark.parametrize("mode", ["unsigned", "release"])
+def test_a_successful_build_is_recorded(repo, mode):
+    dist, evidence = _built(repo, mode)
+    signed = mode != "unsigned"
+
+    code, output, record = _record(repo, evidence, _statuses(mode), signed=signed)
+
+    assert code == 0, output
+    assert record["schema"] == 1 and record["mode"] == mode and record["signed"] is signed
+    assert record["public_version"] == record["effective_version"] == VERSION
+    assert record["internal_version"] == f"{VERSION}.2"
+    assert record["source"] == {
+        "status": "clean", "commit": repo.git("rev-parse", "HEAD"),
+        "tree": repo.git("rev-parse", "HEAD^{tree}"),
+        "changed_paths": [], "ignored_bundled_paths": [], "hidden_paths": [],
+    }
+    assert record["trace_base"] == {"ref": BASE_TAG, "commit": repo.git("rev-parse", BASE_TAG)}
+    lock = (repo.root / "requirements-windows.lock.txt").read_bytes()
+    assert record["dependency_lock"]["sha256"] == hashlib.sha256(lock).hexdigest()
+    assert record["tools"]["pyinstaller"] == "6.21.0" and record["tools"]["python"].count(".") == 2
+    datetime.strptime(record["built_at_utc"], "%Y-%m-%dT%H:%M:%SZ")
+
+    plain, versioned, bundle = record["artifacts"]
+    for item in record["artifacts"]:
+        data = (dist / item["name"]).read_bytes()
+        assert (item["bytes"], item["sha256"]) == (len(data), hashlib.sha256(data).hexdigest())
+    assert plain["name"] == "BUS-Core.exe" and plain["signature_status"] == "NotSigned"
+    assert versioned["signature_status"] == ("Valid" if signed else "NotSigned")
+    assert bundle["signature_status"] == "NotApplicable"
+    assert bundle["executable"] == {
+        "name": versioned["name"], "signature_status": versioned["signature_status"]
+    }
+    # No absolute paths or environment values.
+    text = (dist / f"BUS-Core-{VERSION}.build.json").read_text(encoding="utf-8")
+    assert str(repo.holder) not in text and repo.holder.as_posix() not in text
+    assert not list(dist.glob("*.tmp"))
+
+
+def test_a_dirty_unsigned_build_records_the_changed_paths(repo):
+    repo.write("core/app.py", "VALUE = 3\n")
+    repo.write("notes.txt", "x\n")
+    _, evidence = _built(repo)
+
+    code, output, record = _record(repo, evidence, _statuses())
+
+    assert code == 0, output
+    assert record["source"]["status"] == "dirty"
+    assert sorted(record["source"]["changed_paths"]) == ["core/app.py", "notes.txt"]
+
+
+def test_an_override_version_is_recorded_beside_the_public_one(repo):
+    _, evidence = _built(repo, version="9.9.9")
+
+    code, output, record = _record(repo, evidence, _statuses(version="9.9.9"), version="9.9.9")
+
+    assert code == 0, output
+    assert (record["public_version"], record["effective_version"]) == (VERSION, "9.9.9")
+
+
+def _new_commit(repo):
+    repo.git("commit", "-q", "--allow-empty", "-m", "moved")
+
+
+def _hide(repo):
+    repo.git("update-index", "--assume-unchanged", "core/app.py")
+
+
+@pytest.mark.parametrize("change", [_modified, _untracked, _ignored_bundled, _new_commit, _hide])
+def test_a_source_change_during_the_build_stops_the_record(repo, change):
+    _, evidence = _built(repo)
+    change(repo)
+
+    code, output, _ = _record(repo, evidence, _statuses())
+
+    assert code == 1 and "changed during the build" in output, output
+    assert _no_record(repo)
+
+
+def test_a_further_edit_to_an_already_dirty_file_is_drift(repo):
+    repo.write("core/app.py", "VALUE = 3\n")
+    _, evidence = _built(repo)
+    repo.write("core/app.py", "VALUE = 4\n")
+
+    code, output, _ = _record(repo, evidence, _statuses())
+
+    assert code == 1 and "(digests)" in output, output
+    assert _no_record(repo)
+
+
+def test_git_evidence_lost_during_the_build_stops_the_record(repo):
+    _, evidence = _built(repo)
+    (repo.root / ".git").rename(repo.holder / "moved-git")
+
+    code, output, _ = _record(repo, evidence, _statuses())
+
+    assert code == 2 and "cannot be read again" in output, output
+    assert _no_record(repo)
+
+
+@pytest.mark.parametrize(
+    ("mode", "override", "message"),
+    [
+        ("unsigned", {"BUS-Core.exe": "Valid"}, "unsigned copy"),
+        ("release", {"BUS-Core.exe": "Valid"}, "unsigned copy"),
+        ("release", {f"BUS-Core-{VERSION}.exe": "NotSigned"}, "was to be signed"),
+        ("release", {f"BUS-Core-{VERSION}.exe": "HashMismatch"}, "was to be signed"),
+        ("unsigned", {f"BUS-Core-{VERSION}.exe": "Valid"}, "in an unsigned build"),
+        ("unsigned", {"extra.exe": "NotSigned"}, "Expected"),
+    ],
+)
+def test_a_signing_mismatch_stops_the_record(repo, mode, override, message):
+    _, evidence = _built(repo, mode)
+
+    code, output, _ = _record(
+        repo, evidence, {**_statuses(mode), **override}, signed=mode != "unsigned"
+    )
+
+    assert code == 1 and message in output, output
+    assert _no_record(repo)
+
+
+def _other_versioned(dist):
+    (dist / f"BUS-Core-{VERSION}.exe").write_bytes(b"MZ other")
+
+
+def _missing_bundle(dist):
+    (dist / f"BUS-Core-{VERSION}.zip").unlink()
+
+
+def _broken_bundle(dist):
+    (dist / f"BUS-Core-{VERSION}.zip").write_bytes(b"not a zip")
+
+
+def _stale_bundle(dist):
+    with zipfile.ZipFile(dist / f"BUS-Core-{VERSION}.zip", "w") as archive:
+        archive.writestr(f"BUS-Core-{VERSION}.exe", b"MZ older")
+
+
+@pytest.mark.parametrize(
+    ("damage", "message"),
+    [
+        (_other_versioned, "is not a copy of"),
+        (_missing_bundle, "Artifact is missing"),
+        (_broken_bundle, "cannot be read"),
+        (_stale_bundle, "holds a different"),
+    ],
+)
+def test_an_artifact_mismatch_stops_the_record(repo, damage, message):
+    dist, evidence = _built(repo)
+    damage(dist)
+
+    code, output, _ = _record(repo, evidence, _statuses())
+
+    assert code == 1 and message in output, output
+    assert _no_record(repo)
+
+
+def test_the_signing_state_must_match_the_preflight(repo):
+    _, evidence = _built(repo)
+
+    code, output, _ = _record(repo, evidence, _statuses("release"), signed=True)
+
+    assert code == 1 and "does not match the preflight mode" in output, output
+    assert _no_record(repo)
+
+
+def test_a_failed_replacement_leaves_no_record_or_temporary_file(tmp_path, monkeypatch):
+    def _fail(*_args):
+        raise OSError("replacement failed")
+
+    monkeypatch.setattr(release_preflight.os, "replace", _fail)
+
+    with pytest.raises(OSError, match="replacement failed"):
+        release_preflight.write_record(tmp_path / "out.build.json", {"schema": 1})
+
+    assert list(tmp_path.iterdir()) == []
+
+
+RECORD_HARNESS = r'''
+$ErrorActionPreference = "Stop"
+$ast = [System.Management.Automation.Language.Parser]::ParseFile($env:BUILD_SCRIPT, [ref]$null, [ref]$null)
+$isFunction = { param($node) $node -is [System.Management.Automation.Language.FunctionDefinitionAst] }
+foreach ($definition in $ast.FindAll($isFunction, $false)) {
+  . ([scriptblock]::Create($definition.Extent.Text))
+}
+$dist = Join-Path $env:TREE "dist"
+Write-BuildRecord -PythonPath $env:REAL_PYTHON `
+  -PreflightScript (Join-Path $env:TREE "scripts\release_preflight.py") `
+  -EvidenceJson $env:EVIDENCE -EvidencePath $env:EVIDENCE_PATH -DistPath $dist `
+  -Name "BUS-Core" -Version $env:VERSION -PyInstallerVersion "6.21.0" `
+  -ArtifactPaths @((Join-Path $dist "BUS-Core.exe"), (Join-Path $dist "BUS-Core-$($env:VERSION).exe"), (Join-Path $dist "BUS-Core-$($env:VERSION).zip"))
+'''
+
+
+@WINDOWS_ONLY
+def test_the_build_script_records_through_the_preflight(repo):
+    _, evidence = _built(repo)
+    harness = repo.holder / "harness.ps1"
+    harness.write_text(RECORD_HARNESS, encoding="utf-8-sig")
+    powershell = Path(os.environ["SystemRoot"]) / "System32" / "WindowsPowerShell" / "v1.0" / "powershell.exe"
+
+    result = subprocess.run(
+        [str(powershell), "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", str(harness)],
+        cwd=repo.holder,
+        env={**repo.env, "BUILD_SCRIPT": str(REPO_ROOT / "scripts" / "build_core.ps1"),
+             "TREE": str(repo.root), "REAL_PYTHON": sys.executable, "VERSION": VERSION,
+             "EVIDENCE": json.dumps(evidence), "EVIDENCE_PATH": str(repo.holder / "source-evidence.json")},
+        stdin=subprocess.DEVNULL, capture_output=True, text=True, errors="replace", timeout=90,
+    )
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    record = json.loads((repo.root / "dist" / f"BUS-Core-{VERSION}.build.json").read_text(encoding="utf-8"))
+    # Windows reports these synthetic files as something other than a valid signature.
+    assert [item["signature_status"] for item in record["artifacts"]][:2] != ["Valid", "Valid"]
+    assert "Valid" not in {item["signature_status"] for item in record["artifacts"]}
+
+
+def test_the_record_is_the_last_build_step():
+    script = (REPO_ROOT / "scripts" / "build_core.ps1").read_text(encoding="utf-8")
+
+    write = script.index("Write-BuildRecord `")
+    assert script.index("$zipOut = New-ReleaseBundle") < write < script.index("[PASS] Build complete")
+    assert script.index('-Label "signed-versioned"') < write
 
 
 def test_the_gate_wires_the_base_and_both_checks():

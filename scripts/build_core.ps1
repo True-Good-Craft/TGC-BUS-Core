@@ -129,6 +129,47 @@ function Invoke-SourcePreflight {
   return $evidence
 }
 
+function Get-ArtifactSigningStatus {
+  param([string]$Path)
+
+  # What Windows reports for the file as it is now, whatever the build intended.
+  return [string](Get-AuthenticodeSignature -LiteralPath $Path).Status
+}
+
+function Write-BuildRecord {
+  param(
+    [string]$PythonPath,
+    [string]$PreflightScript,
+    [string]$EvidenceJson,
+    [string]$EvidencePath,
+    [string]$DistPath,
+    [string]$Name,
+    [string]$Version,
+    [string]$PyInstallerVersion,
+    [string[]]$ArtifactPaths,
+    [switch]$Signed
+  )
+
+  [System.IO.File]::WriteAllText($EvidencePath, $EvidenceJson)
+  $arguments = @(
+    "-B", $PreflightScript, "record",
+    "--evidence", $EvidencePath,
+    "--dist", $DistPath,
+    "--name", $Name,
+    "--effective-version", $Version,
+    "--pyinstaller-version", $PyInstallerVersion
+  )
+  if ($Signed) {
+    $arguments += "--signed"
+  }
+  foreach ($path in $ArtifactPaths) {
+    # A ZIP has no Authenticode signature of its own.
+    $status = if ($path -like "*.zip") { "NotApplicable" } else { Get-ArtifactSigningStatus -Path $path }
+    $arguments += "--artifact=$(Split-Path -Leaf $path)=$status"
+  }
+  Invoke-NativeChecked -FilePath $PythonPath -Arguments $arguments -Description "Build record"
+}
+
 function Assert-OnefileArchive {
   param(
     [string]$PythonPath,
@@ -712,6 +753,26 @@ if ($Bundle) {
     -PythonPath $venvPy `
     -VerifierPath $artifactVerifier
 }
+
+# -----------------------------
+# Build record
+# -----------------------------
+# Written last, and only if the source still matches what the preflight saw.
+$recordedArtifacts = @($exeOut, $VersionedExe)
+if ($Bundle) {
+  $recordedArtifacts += $zipOut
+}
+Write-BuildRecord `
+  -PythonPath $venvPy `
+  -PreflightScript $preflightScript `
+  -EvidenceJson $sourceEvidence `
+  -EvidencePath (Join-Path $BUILD "source-evidence.json") `
+  -DistPath $DIST `
+  -Name $Name `
+  -Version $Version `
+  -PyInstallerVersion $pyInstallerVersion `
+  -ArtifactPaths $recordedArtifacts `
+  -Signed:$Sign
 
 Write-Host "[PASS] Build complete (ONEFILE): $VersionedExe" -ForegroundColor Green
 if ($Sign) {

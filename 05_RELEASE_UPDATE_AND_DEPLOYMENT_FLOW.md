@@ -39,6 +39,7 @@ The Windows build probes pywin32 tray bindings and PyInstaller. BUS-Core.spec em
 | Windows one-file EXE | Canonical | `scripts/build_core.ps1` + `BUS-Core.spec` | `dist/BUS-Core.exe`, copied to `dist/BUS-Core-<VERSION>.exe` |
 | Local structural ZIP bundle | Secondary, not a signed public candidate | `scripts/build_core.ps1 -Bundle` | `dist/BUS-Core-<VERSION>.zip`; can be structurally checked but is not the governed signed release path |
 | Canonical signed public release candidate (ZIP) | Canonical | `scripts/build_core.ps1 -Release`, then separately approved external publication | `dist/BUS-Core-<VERSION>.zip`; release mode signs/verifies before bundling, while publication remains outside the build script |
+| Build record | Local evidence, outside the ZIP | `scripts/build_core.ps1`, only on success | `dist/BUS-Core-<VERSION>.build.json` |
 | Windows version metadata mirror | Tracked, checked against `VERSION`; not rewritten by builds | Maintained with `scripts/sync_version.py` | `scripts/_win_version_info.txt`, read by a direct spec build |
 | Windows version metadata for a build | Build output, not a version authority | `scripts/build_core.ps1` (defaults to `VERSION`; an unsigned `-Version` override can differ) | `build/version-info/_win_version_info.txt` |
 | Preserved prior outputs | Kept until the owner removes them | `scripts/build_core.ps1` | `dist-previous/<UTC time>/` |
@@ -87,6 +88,14 @@ The trace base is the highest numeric stable `vX.Y.Z` tag below `VERSION`, and i
 
 Exit code 1 means blocked and 2 means the preflight could not tell. Both stop the build. The lock check needs `packaging`, which the prepared `.venv` has.
 
+## Build record
+
+A successful `scripts/build_core.ps1` run writes `dist/BUS-Core-<version>.build.json` beside the artifacts. It names the source commit and tree, whether the source was `clean`, `dirty` (with the paths) or `unknown`, the trace base, the public and effective versions, the lock digest, the Python and PyInstaller versions, and the size, SHA-256 and signature status of each artifact. The [SOT](SOT.md#release-and-update-boundary) lists the fields.
+
+The source is read again before the record is written. A change during the build fails it, and so does a signature status or ZIP content that contradicts the build. No record means the artifacts in `dist/` are not evidence of a successful build.
+
+The record is not part of the ZIP and is not uploaded by the mirror. It moves to `dist-previous/` with the other outputs. It does not show that the release gate passed or that the build can be reproduced byte for byte.
+
 ## Build outputs and recovery
 
 - `build/` is scratch. Every build that passes environment validation deletes it, including the previous launch smoke logs. Copy anything you need from it before building.
@@ -109,7 +118,7 @@ This is the order of owner decisions and operator actions for a Windows release.
 | 6 | Watch the checks that run before signing. | `[PASS] Launch smoke (unsigned-versioned)`. Nothing is signed yet. |
 | 7 | **Signing.** After `[INFO] Signing versioned EXE`, respond to any prompt from the certificate provider. If it fails or you are unsure, stop. | Nothing is retried automatically. |
 | 8 | Watch the checks on the signed file. | `[PASS] Launch smoke (signed-versioned)`, ZIP verification with SHA-256, `[PASS] Signature verified`, `[PASS] Bundle complete`, `[PASS] Release check passed`. |
-| 9 | Keep the ZIP and its hashes. `dist/BUS-Core.exe` stays unsigned and is not distributed. | The ZIP name and SHA-256, written down. |
+| 9 | Keep the ZIP and its [build record](#build-record). `dist/BUS-Core.exe` stays unsigned and is not distributed. | `[INFO] Build record written`. The record's commit matches step 2, `signed` is true, and it lists the ZIP SHA-256. |
 | 10 | **Publication decision.** The owner approves the tag, the GitHub release and the attached ZIP together. Attach the ZIP before publishing. | Publishing the release starts the mirror at once. |
 | 11 | Watch the mirror run. Do not push to the default branch between creating the tag and publishing, because the tag must equal the branch head. | Every step of the run passes. |
 | 12 | With approval, check the hosted manifest and download. | The hosted version and SHA-256 match step 9. |
