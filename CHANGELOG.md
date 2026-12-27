@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+### Release operator sequence (1.4.4.28)
+- The release flow document now lists the owner decisions and operator steps for a Windows release, separates unsigned bundles from signed release outputs that share a file name, and says what to do after a failure. There is no resume.
+- Publication safeguards (F62) are recorded as unresolved.
+- `CONTRIBUTING.md` no longer says that a push to `main` publishes Docker images.
+- Documentation only. Public version 1.4.4 is unchanged. Internal revision advanced from `1.4.4.27` to `1.4.4.28`.
+
 ### Windows build metadata, prior outputs and archive checks (1.4.4.27)
 - The build writes its Windows version file to `build/version-info/` and no longer rewrites the tracked `scripts/_win_version_info.txt`. `BUS-Core.spec` reads the file named by `BUSCORE_VERSION_FILE`, or the tracked file in a direct spec build, and fails if the named file is missing.
 - The build now reads the versioned executable's version resource and stops if the numeric or text fields are absent or differ from the generated file.

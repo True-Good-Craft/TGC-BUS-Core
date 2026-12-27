@@ -78,6 +78,42 @@ Release-mirror publication is not atomic: the versioned R2 release asset is uplo
 - To recover, copy the files you need out of the timestamped folder. To restore the whole folder, first move the current `dist/` elsewhere, then copy the backup to `dist/`.
 - If the build reports a link or junction, a failed move or a failed cleanup, it has stopped. Close whatever holds the file or remove the link yourself, check both folders, then run it again.
 
+## Operator release sequence
+
+This is the order of owner decisions and operator actions for a Windows release. It grants no approval. Each build, signing, publication, hosted check, Docker or wiki action still needs its own explicit owner authorization.
+
+| # | Operator action or decision | Evidence to expect and keep |
+| --- | --- | --- |
+| 1 | The owner decides the public `VERSION`. Update the mirrors and the changelog, commit, and merge to the default branch. A published version is not reused. | Governance and `sync_version.py check` pass. |
+| 2 | Confirm that the tree is clean, `HEAD` is the default branch head, local tags are current and `v<VERSION>` does not exist elsewhere. Refreshing tags needs network access. | The commit ID, written down. |
+| 3 | The owner decides whether to preserve or discard the current `dist/`. Preserve is the default. | The decision, recorded before running. |
+| 4 | The owner approves package index access for the gate. | The approval. |
+| 5 | The owner approves release mode, which includes certificate and timestamp access. Run `scripts\release-check.ps1 -Release`. | `[INFO] Canonical VERSION`, and `[INFO] Preserved prior dist/ at` if outputs existed. |
+| 6 | Watch the checks that run before signing. | `[PASS] Launch smoke (unsigned-versioned)`. Nothing is signed yet. |
+| 7 | **Signing.** After `[INFO] Signing versioned EXE`, respond to any prompt from the certificate provider. If it fails or you are unsure, stop. | Nothing is retried automatically. |
+| 8 | Watch the checks on the signed file. | `[PASS] Launch smoke (signed-versioned)`, ZIP verification with SHA-256, `[PASS] Signature verified`, `[PASS] Bundle complete`, `[PASS] Release check passed`. |
+| 9 | Keep the ZIP and its hashes. `dist/BUS-Core.exe` stays unsigned and is not distributed. | The ZIP name and SHA-256, written down. |
+| 10 | **Publication decision.** The owner approves the tag, the GitHub release and the attached ZIP together. Attach the ZIP before publishing. | Publishing the release starts the mirror at once. |
+| 11 | Watch the mirror run. Do not push to the default branch between creating the tag and publishing, because the tag must equal the branch head. | Every step of the run passes. |
+| 12 | With approval, check the hosted manifest and download. | The hosted version and SHA-256 match step 9. |
+| 13 | Decide separately about Docker and the wiki. | Their own runs. |
+
+The workflow starts on `release: published`. Do not assume that marking a release as a pre-release stops it.
+
+### Unsigned bundles and signed release outputs
+
+`scripts/build_core.ps1 -Bundle` without signing writes `dist/BUS-Core-<VERSION>.zip`, the same name as the signed release ZIP. The name is not evidence of signing. Attach only the ZIP from a completed release run, identified by its recorded SHA-256. An unsigned bundle is never a release asset.
+
+### After a failure
+
+There is no resume. If local preparation or the build fails, start again from the beginning, with a new decision about prior outputs.
+
+If an external step may have succeeded (signing, a tag, a release, an upload or a manifest), do not retry. First establish what is actually published, record it, and get fresh approval for the next external action. Never retry by publishing again automatically, and never use a manual mirror dispatch as a retry: it can point the stable manifest at another version.
+
+### Open: publication safeguards (F62)
+
+Publication safeguards are unresolved and need a separate review. Nothing in this procedure stops an unsigned or replaced asset from being mirrored, makes the asset upload and the manifest update one step, or guards against overlapping or repeated mirror runs. Until that review is done, steps 9, 11 and 12 are manual controls.
+
 ## Docker Deployment Boundary
 
 BUS Core is local-first software. The default Docker Compose runtime publishes the app to host loopback only with `127.0.0.1:8765:8765`; the container-internal Uvicorn bind remains `0.0.0.0` so Docker networking works. BUS Core is not safe for LAN or public exposure by default because `/session/token` is a local bootstrap surface and the default session model is for local loopback use, not multi-user network hosting.
