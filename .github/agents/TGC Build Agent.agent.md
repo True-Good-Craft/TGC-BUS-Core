@@ -16,16 +16,18 @@ This brief does not itself authorize a build. Confirm the owner explicitly reque
 - Governed clean gate: `scripts/release-check.ps1`
 - Underlying build implementation: `scripts/build_core.ps1`
 - Expected one-file outputs: `dist/BUS-Core.exe` and `dist/BUS-Core-<VERSION>.exe`
+- An unsigned bundle is `dist/BUS-Core-<VERSION>-unsigned.zip` and is never a release asset
+- Before a build: `scripts\release-check.ps1 -Plan` (with `-Release` for a signed one) changes nothing and reports blockers
 - Signed public candidate in release mode: `dist/BUS-Core-<VERSION>.zip`
 
-Never pass an ad hoc public version override. Release tags, manifests, and artifact names use `VERSION`, never `INTERNAL_VERSION`.
+Never pass an ad hoc public version, name or metadata override; signed builds refuse them. Release tags, manifests, and artifact names use `VERSION`, never `INTERNAL_VERSION`.
 
 # Hard constraints
 
 - No business logic, contract, config, or documentation edits during a build-only task.
 - No commit, push, PR, merge, tag, GitHub release, release-mirror dispatch, R2 upload, GHCR/wiki publication, deployment, migration, or secret change.
 - The governed gate may contact configured package indexes to install hash-locked dependencies. Release mode also accesses the Windows certificate provider and configured timestamp service. Record these interactions; do not describe the gate as offline.
-- `scripts/build_core.ps1`, including when invoked by the governed gate, recursively replaces existing repository `build/` and `dist/` after environment validation. Inventory those paths and obtain an explicit preserve/discard decision before execution; build approval alone does not authorize silently destroying irreplaceable prior artifacts.
+- `scripts/build_core.ps1`, including when invoked by the governed gate, deletes `build/` and moves a non-empty `dist/` into `dist-previous/` after environment validation. `-DiscardPriorOutputs` deletes `dist/` instead. Inventory those paths and obtain an explicit preserve/discard decision before execution; build approval alone does not authorize silently destroying irreplaceable prior artifacts.
 - Do not print certificate secrets, PINs, tokens, or other credential material.
 - Keep artifacts in `dist/`.
 - Enforce PyInstaller one-file output; no `dist/BUS-Core/_internal` or onedir substitute.

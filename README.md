@@ -156,7 +156,7 @@ BUS_DEV=1 python launcher.py --dev
 
 `BUS_DEV=1` exposes development-only surfaces and detailed errors. It does not bypass session authentication and does not suppress or redirect native product telemetry.
 
-Do not run write-producing smoke tests against a running application. They create items, contacts, stock, purchase and manufacturing records on whatever server answers, which can hold your real data. The dedicated isolated helper, `scripts\smoke_isolated.ps1`, is for approved procedures only. Verification of the server it targets is still pending, so do not treat its isolation as proven.
+Do not run write-producing smoke tests against a running application. They create items, contacts, stock, purchase and manufacturing records on whatever server answers, which can hold your real data. The dedicated isolated helper, `scripts\smoke_isolated.ps1`, is for approved procedures only. It checks a per-run response before testing and uses a separate URL prefix for each disposable server.
 
 Development scripts are included in the source tree.
 

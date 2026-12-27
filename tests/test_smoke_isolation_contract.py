@@ -48,7 +48,7 @@ def test_smoke_isolation_wrapper_contract() -> None:
     assert "Test-TcpPortInUse" in text
     assert "Port {0} busy; using isolated port {1}" in text
     assert '[string]$PythonPath = ""' in text
-    assert "core.api.http:create_app" in text
+    assert "scripts.smoke_target:create_app" in text
     assert "Smoke Python not found:" in text
 
 
@@ -104,16 +104,7 @@ def test_helpers_never_create_or_install_an_environment(name: str) -> None:
     assert ".venv\\Scripts\\python.exe" in code
 
 
-def _run_copy(tmp_path: Path, name: str, *args: str) -> tuple[subprocess.CompletedProcess[str], Path]:
-    """Run a helper from a disposable tree with no interpreter on PATH."""
-    tree = tmp_path / "tree"
-    (tree / "scripts").mkdir(parents=True)
-    shutil.copy2(REPO_ROOT / "scripts" / name, tree / "scripts" / name)
-    profile = tmp_path / "profile"
-    temp = tmp_path / "temp"
-    profile.mkdir()
-    temp.mkdir()
-
+def _isolated_windows_env(profile: Path, temp: Path) -> tuple[Path, dict[str, str]]:
     system32 = Path(os.environ["SystemRoot"]) / "System32"
     replaced = {"BUS_UI_DIR", "BUS_DB", "BUS_DEV", "BUSCORE_HOME", "PSMODULEPATH", "PYTHONPATH", "PATH"}
     env = {key: value for key, value in os.environ.items() if key.upper() not in replaced}
@@ -128,6 +119,20 @@ def _run_copy(tmp_path: Path, name: str, *args: str) -> tuple[subprocess.Complet
         PIP_DISABLE_PIP_VERSION_CHECK="1",
         UV_OFFLINE="1",
     )
+    return system32, env
+
+
+def _run_copy(tmp_path: Path, name: str, *args: str) -> tuple[subprocess.CompletedProcess[str], Path]:
+    """Run a helper from a disposable tree with no interpreter on PATH."""
+    tree = tmp_path / "tree"
+    (tree / "scripts").mkdir(parents=True)
+    shutil.copy2(REPO_ROOT / "scripts" / name, tree / "scripts" / name)
+    profile = tmp_path / "profile"
+    temp = tmp_path / "temp"
+    profile.mkdir()
+    temp.mkdir()
+
+    system32, env = _isolated_windows_env(profile, temp)
     result = subprocess.run(
         [
             str(system32 / "WindowsPowerShell" / "v1.0" / "powershell.exe"),
@@ -163,12 +168,10 @@ def test_launch_database_handoff(tmp_path: Path, case: str) -> None:
         '[IO.File]::WriteAllText($env:CAPTURE, $env:BUS_DB)\n'
         'exit 0\n', encoding="ascii",
     )
-    system32 = Path(os.environ["SystemRoot"]) / "System32"
+    system32, env = _isolated_windows_env(tmp_path, tmp_path)
     ps = system32 / "WindowsPowerShell/v1.0"
     capture = tmp_path / "selected.txt"
-    env = dict(SystemRoot=str(system32.parent), PATH=f"{system32};{ps}",
-               TEMP=str(tmp_path), TMP=str(tmp_path), USERPROFILE=str(tmp_path),
-               LOCALAPPDATA=str(tmp_path), APPDATA=str(tmp_path), CAPTURE=str(capture))
+    env["CAPTURE"] = str(capture)
     expected = tree / "data/app.db"
     args = ""
     if case != "default":
@@ -181,14 +184,18 @@ def test_launch_database_handoff(tmp_path: Path, case: str) -> None:
     if case == "blocked":
         expected.parent.touch()
     command = (
+        # Git is absent from this fixture's PATH. Avoid command discovery for the optional SPDX scan.
+        "function git { return }; "
         "$before = $env:BUS_DB; "
         f"& '.\\dev tree\\scripts\\launch.ps1'{args}; "
         "if ($env:BUS_DB -cne $before) { exit 9 }; exit $LASTEXITCODE"
     )
+    harness = tmp_path / "handoff.ps1"
+    harness.write_text(command, encoding="utf-8-sig")
     result = subprocess.run(
         [str(ps / "powershell.exe"), "-NoProfile", "-NonInteractive", "-ExecutionPolicy",
-         "Bypass", "-Command", command], cwd=tmp_path, env=env,
-        capture_output=True, text=True, errors="replace", timeout=30,
+         "Bypass", "-File", str(harness)], cwd=tmp_path, env=env,
+        stdin=subprocess.DEVNULL, capture_output=True, text=True, errors="replace", timeout=60,
     )
     if case == "blocked":
         assert result.returncode != 0 and not capture.exists()
@@ -301,15 +308,14 @@ def _run_launch_with_recorder(
         '[IO.File]::WriteAllText($env:CAPTURE, $env:BUS_DB)\n'
         'exit 0\n', encoding="ascii",
     )
-    system32 = Path(os.environ["SystemRoot"]) / "System32"
+    system32, env = _isolated_windows_env(tmp_path, tmp_path)
     ps = system32 / "WindowsPowerShell/v1.0"
-    env = dict(SystemRoot=str(system32.parent), PATH=f"{system32};{ps}",
-               TEMP=str(tmp_path), TMP=str(tmp_path), USERPROFILE=str(tmp_path),
-               LOCALAPPDATA=str(tmp_path), APPDATA=str(tmp_path),
-               PIP_NO_INDEX="1", PIP_DISABLE_PIP_VERSION_CHECK="1", UV_OFFLINE="1",
-               BUS_DB="inherited/db.sqlite",
-               CALLS=str(tmp_path / "calls.txt"), CAPTURE=str(tmp_path / "selected.txt"))
+    capture = tmp_path / "selected.txt"
+    env["CAPTURE"] = str(capture)
+    env.update(BUS_DB="inherited/db.sqlite", CALLS=str(tmp_path / "calls.txt"))
     command = (
+        # Git is absent from this fixture's PATH. Avoid command discovery for the optional SPDX scan.
+        "function git { return }; "
         "$watched = { @($env:BUS_DB, $env:BUS_DEV, $env:PYTHONUTF8, $env:PYTHONPATH, "
         "(Get-Location).Path) -join '|' }; "
         "$before = & $watched; "
@@ -318,9 +324,11 @@ def _run_launch_with_recorder(
         "if ((& $watched) -cne $before) { Write-Output 'CALLER STATE CHANGED' }; "
         "exit $code"
     )
+    harness = tmp_path / "handoff.ps1"
+    harness.write_text(command, encoding="utf-8-sig")
     result = subprocess.run(
         [str(ps / "powershell.exe"), "-NoProfile", "-NonInteractive", "-ExecutionPolicy",
-         "Bypass", "-Command", command], cwd=tmp_path, env=env, stdin=subprocess.DEVNULL,
+         "Bypass", "-File", str(harness)], cwd=tmp_path, env=env, stdin=subprocess.DEVNULL,
         capture_output=True, text=True, errors="replace", timeout=60,
     )
     return result, tree
@@ -378,3 +386,56 @@ def test_smoke_cleanup_uses_display_quantity_contract() -> None:
     assert "[decimal]$current.qty_stored" not in cleanup
     assert 'uom = "ea"' not in cleanup
     assert "Dev Mode: ON" not in text
+
+
+@pytest.mark.parametrize("route,status", [("/health", 404), ("/_smoke/other/health", 404),
+                                            ("/_smoke/current/health", 200),
+                                            ("/_smoke/current/app/items", 200)])
+def test_smoke_adapter_scopes_requests(route, status):
+    import asyncio
+    from scripts.smoke_target import scoped_app
+
+    sent = []
+
+    async def send(message):
+        sent.append(message)
+
+    async def app(scope, receive, reply):
+        assert scope["path"] in ("/health", "/app/items")
+        assert scope["raw_path"] == scope["path"].encode()
+        await reply({"type": "http.response.start", "status": 200, "headers": []})
+
+    wrapper = scoped_app(app, "current", "proof")
+    asyncio.run(wrapper({"type": "http", "path": route, "raw_path": route.encode()}, None, send))
+    assert sent[0]["status"] == status
+    expected = b"proof" if route == "/_smoke/current/health" else None
+    assert dict(sent[0]["headers"]).get(b"x-smoke-run") == expected
+
+
+@pytest.mark.parametrize("override", ["BUS_DB", "BUSCORE_HOME", "LOCALAPPDATA"])
+def test_smoke_adapter_refuses_unrelated_state(tmp_path, monkeypatch, override):
+    from uuid import uuid4
+    from scripts.smoke_target import create_app
+
+    run = str(uuid4())
+    root = tmp_path / ("buscore-smoke-" + run)
+    monkeypatch.setenv("BUS_SMOKE_RUN", run)
+    monkeypatch.setenv("BUS_SMOKE_PROOF", uuid4().hex)
+    monkeypatch.setenv("LOCALAPPDATA", str(root))
+    monkeypatch.setenv("BUS_DB", str(root / "app.db"))
+    monkeypatch.setenv("BUSCORE_HOME", str(root / "BUSCore"))
+    monkeypatch.setenv(override, str(tmp_path / "unrelated"))
+    with pytest.raises(RuntimeError, match="disposable"):
+        create_app()
+
+
+def test_smoke_requires_proof_and_isolated_profile():
+    helper = _helper("smoke_isolated.ps1")
+    assert helper.index('$resp.Headers["X-Smoke-Run"] -ceq $proof') < helper.index("$healthy = $true")
+    assert '/_smoke/{2}' in helper and '-BaseUrl $baseUrl' in helper
+    build = _helper("build_core.ps1").split("function Assert-LaunchSmoke", 1)[1]
+    assert build.index("$env:BUSCORE_HOME = $configRoot") < build.index("$process = Start-Process")
+    assert "$env:BUSCORE_HOME = $savedBusCoreHome" in build
+    for script in (helper, build):
+        assert 'BUS_MANUFACTURING_JOURNAL' in script and 'BUS_INVENTORY_JOURNAL' in script
+        assert 'SetEnvironmentVariable($key, $savedOverrides[$key])' in script

@@ -2,6 +2,61 @@
 
 ## [Unreleased]
 
+### Windows fixture environment (1.4.4.39)
+- Run launcher recorder tests from temporary PowerShell files with the same Windows environment isolation as the missing-environment tests. Retain all checks and timeout bounds.
+
+### Windows launcher test stability (1.4.4.38)
+- Isolate the optional Git scan in the disposable launcher fixtures. Close standard input and use the same bounded Windows startup timeout across cases. Database and launcher assertions are unchanged.
+
+### Packaging analysis isolation (1.4.4.37)
+- Redirect application state created by PyInstaller analysis to a scratch profile and restore the caller environment even if analysis fails.
+
+### Isolate smoke verification (1.4.4.36)
+- The isolated source helper checks disposable paths and a per-run health marker before sending smoke requests under a unique loopback URL prefix.
+- The frozen launch check sets BUSCORE_HOME to its own profile. Both helpers clear inherited journal and UI overrides for the child and restore them on exit.
+
+### Gate receipt and publication handoff (1.4.4.35)
+- A passed `release-check.ps1 -Release` writes a receipt beside the build record, after its last check. Each release attempt first renames an earlier receipt, so a failed attempt leaves none in place. Direct builds, plans and unsigned gates write none.
+- `scripts/release_distribution.py handoff` compares the receipt, record, artifact bytes and `HEAD`, then writes a request under the ignored `publication/<VERSION>/`. It publishes and contacts nothing, and a request is not an approval.
+- Checked with disposable repositories and stand-ins only. No real gate, build or signing was run. Public version 1.4.4 is unchanged. Internal revision advanced from `1.4.4.34` to `1.4.4.35`.
+
+### Offline distribution check (1.4.4.34)
+- `scripts/release_distribution.py verify` compares a release's build record, tag, release metadata, manifest and downloaded ZIP from saved files. It keeps conflicting, missing, stale and superseded evidence apart, and a release without a build record can never pass.
+- It makes no requests and verifies no signature. Tested with synthetic files only; the hosted formats are not yet confirmed. Public version 1.4.4 is unchanged. Internal revision advanced from `1.4.4.33` to `1.4.4.34`.
+
+### Stricter build entry points (1.4.4.33)
+- `scripts/build_core.ps1` refuses unknown switches, so a misspelling such as `-Relese` no longer produces an unsigned build that reports success. Signed builds also refuse `-Name`, `-Company`, `-Product` and `-Desc`, as they already refused `-Version`.
+- An unsigned bundle is now `dist/BUS-Core-<VERSION>-unsigned.zip`. Only a signed build writes the public release name. The build record check follows the same names.
+- The two agent briefs no longer say that a push to `main` publishes Docker images or that a build replaces `dist/`. The release flow document lists the phases and commands.
+- Checked with disposable repositories and stand-ins only. No real build or signing was run. Public version 1.4.4 is unchanged. Internal revision advanced from `1.4.4.32` to `1.4.4.33`.
+
+### Release checks for every signed build (1.4.4.32)
+- `scripts/build_core.ps1 -Sign` without `-Bundle` now gets the same checks as `-Release`: it also refuses a `v<VERSION>` tag at another commit, a missing `[VERSION]` changelog section and entries under `[Unreleased]`. The preflight's separate `signed` mode is removed.
+- Checked with disposable repositories and a stand-in interpreter only. No real build or signing was run. Public version 1.4.4 is unchanged. Internal revision advanced from `1.4.4.31` to `1.4.4.32`.
+
+### Read-only release plan (1.4.4.31)
+- `scripts/release-check.ps1 -Plan [-Release] [-TraceBase <revision>]` reports blockers, proposed checks, output effects, needed approvals and the evidence that still needs execution, then exits before any setup. Exit code 0 is ready, 1 blocked and 2 unable to determine.
+- It writes nothing. There is no resume feature.
+- Checked with disposable repositories and a stand-in interpreter only. The plan was not run against the real checkout. Public version 1.4.4 is unchanged. Internal revision advanced from `1.4.4.30` to `1.4.4.31`.
+
+### Windows build record (1.4.4.30)
+- A successful build now writes `dist/BUS-Core-<version>.build.json` beside the artifacts: source commit and state, trace base, versions, lock digest, tool versions, and the size, SHA-256 and signature status of each artifact.
+- The build reads the source again before writing it, and fails without a record if the source changed, a signature status contradicts the build or the ZIP holds a different executable.
+- Checked with synthetic outputs and disposable repositories only. No real build was run. Public version 1.4.4 is unchanged. Internal revision advanced from `1.4.4.29` to `1.4.4.30`.
+
+### Source preflight and release trace base (1.4.4.29)
+- Added `scripts/release_preflight.py`, a read-only check that `scripts/release-check.ps1` and `scripts/build_core.ps1` run before any install, write or cleanup.
+- `-Sign` and `-Release` now refuse a dirty or hidden working-tree state, ignored files in bundled folders, shallow or missing history, a failed change trace, and failed version mirror or lock checks. Release outputs also require an unused `v<VERSION>` tag, a `[VERSION]` changelog section and an empty `[Unreleased]`. Unsigned builds warn and continue.
+- The change trace now compares the highest stable tag below `VERSION` with `HEAD`, or the revision given to the new `-TraceBase` parameter. Before, it compared nothing on a clean checkout.
+- The release gate also runs `sync_version.py check` and `refresh_locks.py check`.
+- Checked with disposable repositories and a stand-in interpreter only. The real gate and build were not run. Public version 1.4.4 is unchanged. Internal revision advanced from `1.4.4.28` to `1.4.4.29`.
+
+### Release operator sequence (1.4.4.28)
+- The release flow document now lists the owner decisions and operator steps for a Windows release, separates unsigned bundles from signed release outputs that share a file name, and says what to do after a failure. There is no resume.
+- Publication safeguards (F62) are recorded as unresolved.
+- `CONTRIBUTING.md` no longer says that a push to `main` publishes Docker images.
+- Documentation only. Public version 1.4.4 is unchanged. Internal revision advanced from `1.4.4.27` to `1.4.4.28`.
+
 ### Windows build metadata, prior outputs and archive checks (1.4.4.27)
 - The build writes its Windows version file to `build/version-info/` and no longer rewrites the tracked `scripts/_win_version_info.txt`. `BUS-Core.spec` reads the file named by `BUSCORE_VERSION_FILE`, or the tracked file in a direct spec build, and fails if the named file is missing.
 - The build now reads the versioned executable's version resource and stops if the numeric or text fields are absent or differ from the generated file.

@@ -1,6 +1,8 @@
 # Copyright (C) 2025-2026 True Good Craft
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
+# An advanced script: a misspelled or unknown switch is refused before anything runs.
+[CmdletBinding()]
 param(
   [string]$Version = "",
   [string]$Name    = "BUS-Core",
@@ -14,7 +16,8 @@ param(
   [string]$TimestampUrl = "http://timestamp.digicert.com",
   [string]$SignToolPath = "signtool",
   [string]$BuildPythonPath = "",
-  [switch]$DiscardPriorOutputs
+  [switch]$DiscardPriorOutputs,
+  [string]$TraceBase = ""
 )
 
 $ErrorActionPreference = "Stop"
@@ -24,10 +27,14 @@ if ($Release) {
   $Bundle = $true
 }
 
-# An override changes file names and Windows metadata, not the VERSION the app
-# reports, so it is limited to unsigned development builds.
-if ($Sign -and $PSBoundParameters.ContainsKey("Version")) {
-  throw "-Version is for unsigned development builds only. Remove it from -Release and -Sign builds."
+# An override changes file names or Windows metadata, not what the app reports, so
+# it is limited to unsigned development builds.
+if ($Sign.IsPresent) {
+  foreach ($override in @("Version", "Name", "Company", "Product", "Desc")) {
+    if ($PSBoundParameters.ContainsKey($override)) {
+      throw "-$override is for unsigned development builds only. Remove it from -Release and -Sign builds."
+    }
+  }
 }
 
 function Normalize-Thumbprint {
@@ -106,6 +113,69 @@ function Invoke-NativeCapture {
   return (($output | ForEach-Object { $_.ToString() }) -join [Environment]::NewLine).Trim()
 }
 
+function Invoke-SourcePreflight {
+  param(
+    [string]$PythonPath,
+    [string[]]$Arguments
+  )
+
+  # Throws on a refusal, before the caller has installed, written or cleared anything.
+  $output = Invoke-NativeCapture -FilePath $PythonPath -Arguments $Arguments -Description "Source preflight"
+  $evidence = ""
+  foreach ($line in ($output -split "\r?\n")) {
+    if ($line.StartsWith("PREFLIGHT-EVIDENCE=")) {
+      $evidence = $line.Substring("PREFLIGHT-EVIDENCE=".Length)
+    } elseif ($line) {
+      Write-Host $line
+    }
+  }
+  if (-not $evidence) {
+    throw "Source preflight returned no evidence."
+  }
+  return $evidence
+}
+
+function Get-ArtifactSigningStatus {
+  param([string]$Path)
+
+  # What Windows reports for the file as it is now, whatever the build intended.
+  return [string](Get-AuthenticodeSignature -LiteralPath $Path).Status
+}
+
+function Write-BuildRecord {
+  param(
+    [string]$PythonPath,
+    [string]$PreflightScript,
+    [string]$EvidenceJson,
+    [string]$EvidencePath,
+    [string]$DistPath,
+    [string]$Name,
+    [string]$Version,
+    [string]$PyInstallerVersion,
+    [string[]]$ArtifactPaths,
+    [switch]$Signed
+  )
+
+  [System.IO.File]::WriteAllText($EvidencePath, $EvidenceJson)
+  $arguments = @(
+    "-B", $PreflightScript, "record",
+    "--evidence", $EvidencePath,
+    "--dist", $DistPath,
+    "--name", $Name,
+    "--effective-version", $Version,
+    "--pyinstaller-version", $PyInstallerVersion
+  )
+  if ($Signed) {
+    $arguments += "--signed"
+  }
+  foreach ($path in $ArtifactPaths) {
+    # A ZIP has no Authenticode signature of its own.
+    $status = if ($path -like "*.zip") { "NotApplicable" } else { Get-ArtifactSigningStatus -Path $path }
+    $arguments += "--artifact=$(Split-Path -Leaf $path)=$status"
+  }
+  Invoke-NativeChecked -FilePath $PythonPath -Arguments $arguments -Description "Build record"
+}
+
 function Assert-OnefileArchive {
   param(
     [string]$PythonPath,
@@ -144,9 +214,16 @@ function Assert-LaunchSmoke {
   $savedLocalAppData = $env:LOCALAPPDATA
   $savedBusMode = $env:BUS_MODE
   $savedBusDb = $env:BUS_DB
+  $savedBusCoreHome = $env:BUSCORE_HOME
+  $savedOverrides = @{}
   $process = $null
   try {
     $env:LOCALAPPDATA = $localAppData
+    foreach ($key in @("BUS_UI_DIR", "BUS_MANUFACTURING_JOURNAL", "BUS_INVENTORY_JOURNAL")) {
+      $savedOverrides[$key] = [Environment]::GetEnvironmentVariable($key)
+      [Environment]::SetEnvironmentVariable($key, $null)
+    }
+    $env:BUSCORE_HOME = $configRoot
     $env:BUS_MODE = "demo"
     Remove-Item Env:BUS_DB -ErrorAction SilentlyContinue
 
@@ -194,6 +271,10 @@ function Assert-LaunchSmoke {
       }
     }
     $env:LOCALAPPDATA = $savedLocalAppData
+    foreach ($key in $savedOverrides.Keys) {
+      [Environment]::SetEnvironmentVariable($key, $savedOverrides[$key])
+    }
+    $env:BUSCORE_HOME = $savedBusCoreHome
     $env:BUS_MODE = $savedBusMode
     if ($null -eq $savedBusDb) {
       Remove-Item Env:BUS_DB -ErrorAction SilentlyContinue
@@ -305,13 +386,32 @@ function Invoke-WithVersionFile {
   if (!(Test-Path -LiteralPath $VersionFile -PathType Leaf)) {
     throw "Generated version file not found: $VersionFile"
   }
+  # PyInstaller analysis can import modules which initialize application state.
+  $profile = Join-Path (Split-Path -Parent $VersionFile) "analysis-profile"
+  $scoped = @{
+    LOCALAPPDATA = $profile
+    BUSCORE_HOME = (Join-Path $profile "BUSCore")
+    BUS_DB = (Join-Path $profile "analysis.db")
+    BUS_UI_DIR = $null
+    BUS_MANUFACTURING_JOURNAL = $null
+    BUS_INVENTORY_JOURNAL = $null
+  }
+  [void][System.IO.Directory]::CreateDirectory($profile)
+  $saved = @{}
   $savedVersionFile = $env:BUSCORE_VERSION_FILE
   try {
+    foreach ($key in $scoped.Keys) {
+      $saved[$key] = [Environment]::GetEnvironmentVariable($key)
+      [Environment]::SetEnvironmentVariable($key, $scoped[$key])
+    }
     $env:BUSCORE_VERSION_FILE = $VersionFile
     & $Action
   } finally {
     # Assigning $null removes the variable, restoring an unset caller state.
     $env:BUSCORE_VERSION_FILE = $savedVersionFile
+    foreach ($key in $saved.Keys) {
+      [Environment]::SetEnvironmentVariable($key, $saved[$key])
+    }
   }
 }
 
@@ -362,6 +462,20 @@ function Assert-VersionMetadata {
   if ($problems.Count -gt 0) {
     throw "Version metadata check failed for '$Label': $($problems -join '; ')."
   }
+}
+
+function Get-BundleName {
+  param(
+    [string]$Name,
+    [string]$Version,
+    [switch]$Signed
+  )
+
+  # Only a signed build may use the public release name.
+  if ($Signed) {
+    return "$Name-$Version"
+  }
+  return "$Name-$Version-unsigned"
 }
 
 function New-ReleaseBundle {
@@ -454,6 +568,10 @@ if (!(Test-Path $buildLock -PathType Leaf)) {
 if (!(Test-Path $artifactVerifier -PathType Leaf)) {
   throw "Release artifact verifier not found: $artifactVerifier"
 }
+$preflightScript = Join-Path $ROOT "scripts\release_preflight.py"
+if (!(Test-Path $preflightScript -PathType Leaf)) {
+  throw "Release preflight not found: $preflightScript"
+}
 
 # -----------------------------
 # Env (prod mode)
@@ -482,6 +600,18 @@ $pyMM = Invoke-NativeCapture `
 if ($pyMM -ne "3.11") {
   throw "Build venv must be Python 3.11.x (got $pyMM). Recreate .venv with: py -3.11 -m venv .venv"
 }
+
+# -----------------------------
+# Source preflight
+# -----------------------------
+# Every signed build gets the release checks and stops here on a problem. An
+# unsigned build only warns.
+$preflightMode = if ($Sign.IsPresent) { "release" } else { "unsigned" }
+$preflightArguments = @("-B", $preflightScript, "check", "--mode", $preflightMode)
+if ($PSBoundParameters.ContainsKey("TraceBase")) {
+  $preflightArguments += "--trace-base=$TraceBase"
+}
+$sourceEvidence = Invoke-SourcePreflight -PythonPath $venvPy -Arguments $preflightArguments
 
 $isExplicitVersion = -not [string]::IsNullOrWhiteSpace($Version)
 if (-not $isExplicitVersion) {
@@ -669,10 +799,30 @@ if ($Bundle) {
     -LicensePath (Join-Path $ROOT "license") `
     -SotPath (Join-Path $ROOT "SOT.md") `
     -DistPath $DIST `
-    -BundleName "$Name-$Version" `
+    -BundleName (Get-BundleName -Name $Name -Version $Version -Signed:$Sign) `
     -PythonPath $venvPy `
     -VerifierPath $artifactVerifier
 }
+
+# -----------------------------
+# Build record
+# -----------------------------
+# Written last, and only if the source still matches what the preflight saw.
+$recordedArtifacts = @($exeOut, $VersionedExe)
+if ($Bundle) {
+  $recordedArtifacts += $zipOut
+}
+Write-BuildRecord `
+  -PythonPath $venvPy `
+  -PreflightScript $preflightScript `
+  -EvidenceJson $sourceEvidence `
+  -EvidencePath (Join-Path $BUILD "source-evidence.json") `
+  -DistPath $DIST `
+  -Name $Name `
+  -Version $Version `
+  -PyInstallerVersion $pyInstallerVersion `
+  -ArtifactPaths $recordedArtifacts `
+  -Signed:$Sign
 
 Write-Host "[PASS] Build complete (ONEFILE): $VersionedExe" -ForegroundColor Green
 if ($Sign) {

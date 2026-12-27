@@ -112,8 +112,22 @@ $tempDbPath = Join-Path $tempDir "app.db"
 New-Item -ItemType Directory -Path $tempDir -Force | Out-Null
 
 $server = $null
+$savedOverrides = @{}
+$originalProof = $env:BUS_SMOKE_PROOF
+$originalRun = $env:BUS_SMOKE_RUN
+$proof = [guid]::NewGuid().ToString("N")
 
 try {
+  if ($BindHost -notin @("127.0.0.1", "localhost")) {
+    throw "Isolated smoke requires a loopback host."
+  }
+  $BindHost = "127.0.0.1"
+  $env:BUS_SMOKE_RUN = $guid
+  $env:BUS_SMOKE_PROOF = $proof
+  foreach ($key in @("BUS_UI_DIR", "BUS_MANUFACTURING_JOURNAL", "BUS_INVENTORY_JOURNAL")) {
+    $savedOverrides[$key] = [Environment]::GetEnvironmentVariable($key)
+    [Environment]::SetEnvironmentVariable($key, $null)
+  }
   $env:BUS_DB = $tempDbPath
   $env:LOCALAPPDATA = $tempDir
   $env:ALLOW_WRITES = "1"
@@ -134,13 +148,14 @@ try {
   Write-Host ("[smoke] Python -> {0}" -f $smokePython)
   $server = Start-Process -FilePath $smokePython -ArgumentList @(
     "-m", "uvicorn",
-    "core.api.http:create_app",
+    "scripts.smoke_target:create_app",
     "--factory",
     "--host", $BindHost,
     "--port", $Port
-  ) -WorkingDirectory $repoRoot -PassThru
+  ) -WorkingDirectory $repoRoot -PassThru -WindowStyle Hidden
 
-  $healthUrl = "http://{0}:{1}/health" -f $BindHost, $Port
+  $baseUrl = "http://{0}:{1}/_smoke/{2}" -f $BindHost, $Port, $guid
+  $healthUrl = "$baseUrl/health"
   $deadline = (Get-Date).AddSeconds($HealthTimeoutSec)
   $healthy = $false
 
@@ -150,8 +165,8 @@ try {
     }
 
     try {
-      $resp = Invoke-WebRequest -Uri $healthUrl -Method GET -UseBasicParsing -TimeoutSec 2
-      if ($resp.StatusCode -eq 200) {
+      $resp = Invoke-WebRequest -Uri $healthUrl -MaximumRedirection 0 -Method GET -UseBasicParsing -TimeoutSec 2
+      if ($resp.StatusCode -eq 200 -and $resp.Headers["X-Smoke-Run"] -ceq $proof) {
         $healthy = $true
         break
       }
@@ -165,7 +180,7 @@ try {
   }
 
   $smokeScript = Join-Path $scriptDir "smoke.ps1"
-  $baseUrl = "http://{0}:{1}" -f $BindHost, $Port
+  if ($server.HasExited) { throw "Smoke server stopped before handoff." }
   powershell -NoProfile -ExecutionPolicy Bypass -File $smokeScript -BaseUrl $baseUrl
   if ($LASTEXITCODE -ne 0) {
     exit $LASTEXITCODE
@@ -174,12 +189,18 @@ try {
 finally {
   if ($server -and -not $server.HasExited) {
     try {
-      Stop-Process -Id $server.Id -Force -ErrorAction Stop
+      & taskkill.exe /PID $server.Id /T /F | Out-Null
+      if ($LASTEXITCODE -ne 0 -and -not $server.HasExited) { throw "Smoke process tree still running." }
     } catch {
       Write-Warning ("Failed to stop server process {0}: {1}" -f $server.Id, $_)
     }
   }
 
+  foreach ($key in $savedOverrides.Keys) {
+    [Environment]::SetEnvironmentVariable($key, $savedOverrides[$key])
+  }
+  $env:BUS_SMOKE_PROOF = $originalProof
+  $env:BUS_SMOKE_RUN = $originalRun
   if ($hadOriginalBusDb) {
     $env:BUS_DB = $originalBusDb
   } else {

@@ -10,6 +10,7 @@ __pycache__/
 .idea/
 dist/
 dist-previous/
+publication/
 build/
 .eggs/
 *.egg-info/

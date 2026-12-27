@@ -38,9 +38,11 @@ python scripts\validate_version_governance.py
 python scripts\validate_change_trace.py
 ```
 
+`scripts\release-check.ps1 -Plan -Release` reports blockers, effects and approvals without changing anything.
+
 Do not substitute a raw pytest/smoke/build sequence for the governed Windows gate. `scripts\release-check.ps1` is the canonical clean gate; its default mode performs an unsigned developer build, while `-Release` performs signing/bundling and requires explicit build/sign approval.
 
-The governed gate is not read-only or necessarily offline: it may contact configured package indexes, runs isolated local launch smoke, and invokes `scripts/build_core.ps1`, which recursively replaces repository `build/` and `dist/`. Signed mode also accesses the Windows certificate provider and configured timestamp service. Require an explicit prior-output preserve/discard decision and record all such interactions.
+The governed gate is not read-only or necessarily offline: it may contact configured package indexes, runs isolated local launch smoke, and invokes `scripts/build_core.ps1`, which deletes `build/` and moves a non-empty `dist/` into `dist-previous/`. Signed mode also accesses the Windows certificate provider and configured timestamp service. Require an explicit prior-output preserve/discard decision and record all such interactions.
 
 # Release decision requirements
 
@@ -68,7 +70,7 @@ Missing evidence is `NOT_READY` or `ACCESS_BLOCKED`, never assumed success.
 
 After a successful preflight, report readiness and wait. Create a PR only when the owner explicitly approves PR creation and supplies or confirms its target/scope. Never merge automatically.
 
-Manual release-mirror dispatch is a production publication: it uploads R2 content and can overwrite stable `latest` with an older requested tag. Publication is ordered, not transactional—the release asset reaches R2 before manifest signing/verification and stable-manifest upload, so a later failure can leave partial external state. Reconciliation or rollback is another separately approved production mutation. A push to `main` publishes GHCR images, and qualifying wiki changes publish the public wiki. None is a diagnostic or implicit post-check action.
+Manual release-mirror dispatch is a production publication: it uploads R2 content and can overwrite stable `latest` with an older requested tag. Publication is ordered, not transactional—the release asset reaches R2 before manifest signing/verification and stable-manifest upload, so a later failure can leave partial external state. Reconciliation or rollback is another separately approved production mutation. A push to `main` publishes no Docker image; images are published only by a separately approved manual run on `main`. Qualifying wiki changes pushed to `main` publish the public wiki. None is a diagnostic or implicit post-check action.
 
 # Required report
 

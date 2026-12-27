@@ -7,7 +7,9 @@ param(
   [string]$SignerThumbprint = "55474aa9a2d562022a6590d487045e069457f985",
   [string]$TimestampUrl = "http://timestamp.digicert.com",
   [string]$SignToolPath = "signtool",
-  [switch]$DiscardPriorOutputs
+  [switch]$DiscardPriorOutputs,
+  [string]$TraceBase = "",
+  [switch]$Plan
 )
 
 $ErrorActionPreference = 'Stop'
@@ -70,6 +72,8 @@ $SmokeScript = Join-Path $PSScriptRoot 'smoke_isolated.ps1'
 $BuildScript = Join-Path $PSScriptRoot 'build_core.ps1'
 $BuildLock = Join-Path $Root 'requirements-windows.lock.txt'
 $TestLock = Join-Path $Root 'requirements-test-windows.lock.txt'
+$PreflightScript = Join-Path $PSScriptRoot 'release_preflight.py'
+$DistributionScript = Join-Path $PSScriptRoot 'release_distribution.py'
 $SeedPython = if ([string]::IsNullOrWhiteSpace($BuildPythonPath)) {
   Join-Path $Root '.venv\Scripts\python.exe'
 } else {
@@ -77,7 +81,47 @@ $SeedPython = if ([string]::IsNullOrWhiteSpace($BuildPythonPath)) {
 }
 $DistDir = Join-Path $Root 'dist'
 
-foreach ($requiredPath in @($SmokeScript, $BuildScript, $BuildLock, $TestLock)) {
+# -Plan reports and exits here, before anything is created, installed or launched.
+# Exit codes: 0 ready, 1 blocked, 2 unable to determine.
+if ($Plan) {
+  foreach ($planInput in @($SeedPython, $PreflightScript)) {
+    if (!(Test-Path -LiteralPath $planInput -PathType Leaf)) {
+      Write-Host "[UNDETERMINED] The plan needs a file that is missing: $planInput"
+      exit 2
+    }
+  }
+  $PlanArguments = @('-B', $PreflightScript, 'plan')
+  if ($Release) { $PlanArguments += '--release' }
+  if ($DiscardPriorOutputs) { $PlanArguments += '--discard-prior-outputs' }
+  if ($PSBoundParameters.ContainsKey('TraceBase')) { $PlanArguments += "--trace-base=$TraceBase" }
+  $global:LASTEXITCODE = $null
+  try {
+    $ErrorActionPreference = 'Continue'
+    & $SeedPython @PlanArguments
+  } catch {
+    Write-Host "[UNDETERMINED] The plan could not be run: $($_.Exception.Message)"
+    exit 2
+  }
+  if (@(0, 1) -notcontains $LASTEXITCODE) { exit 2 }
+  exit $LASTEXITCODE
+}
+
+# An earlier receipt must not read as success for this release attempt, however the
+# attempt ends. It is renamed, not deleted.
+if ($Release -and (Test-Path -LiteralPath $DistDir -PathType Container)) {
+  if ((Get-Item -LiteralPath $DistDir -Force).Attributes -band [System.IO.FileAttributes]::ReparsePoint) {
+    throw "dist is a link or junction: $DistDir"
+  }
+  $RetiredStamp = [DateTime]::UtcNow.ToString('yyyyMMddTHHmmssfffZ', [System.Globalization.CultureInfo]::InvariantCulture)
+  foreach ($earlier in @(Get-ChildItem -LiteralPath $DistDir -File -Filter '*.gate.json')) {
+    Rename-Item -LiteralPath $earlier.FullName -NewName "$($earlier.Name).retired-$RetiredStamp" -ErrorAction Stop
+    Write-Host "[INFO] Set aside an earlier release receipt: $($earlier.Name)"
+  }
+}
+$GateInvocation = [guid]::NewGuid().ToString()
+$GateStarted = [DateTime]::UtcNow.ToString('yyyy-MM-ddTHH:mm:ssZ', [System.Globalization.CultureInfo]::InvariantCulture)
+
+foreach ($requiredPath in @($SmokeScript, $BuildScript, $BuildLock, $TestLock, $PreflightScript, $DistributionScript)) {
   if (!(Test-Path $requiredPath -PathType Leaf)) {
     throw "Missing release-check input: $requiredPath"
   }
@@ -92,6 +136,29 @@ $PythonVersion = Invoke-NativeCapture `
   -Description 'Seed Python version probe'
 if ($PythonVersion -ne '3.11') {
   throw "Release check requires Python 3.11.x (got $PythonVersion)."
+}
+
+# Source preflight, before any environment, install or cleanup. -Release refuses a
+# source problem here. The unsigned gate warns and records it.
+$PreflightMode = if ($Release) { 'release' } else { 'unsigned' }
+$PreflightArguments = @('-B', $PreflightScript, 'check', '--mode', $PreflightMode)
+if ($PSBoundParameters.ContainsKey('TraceBase')) {
+  $PreflightArguments += "--trace-base=$TraceBase"
+}
+$PreflightOutput = Invoke-NativeCapture `
+  -FilePath $SeedPython `
+  -Arguments $PreflightArguments `
+  -Description 'Source preflight'
+$SourceEvidence = $null
+foreach ($line in ($PreflightOutput -split "\r?\n")) {
+  if ($line.StartsWith('PREFLIGHT-EVIDENCE=')) {
+    $SourceEvidence = $line.Substring('PREFLIGHT-EVIDENCE='.Length) | ConvertFrom-Json
+  } elseif ($line) {
+    Write-Host $line
+  }
+}
+if ($null -eq $SourceEvidence) {
+  throw 'Source preflight returned no evidence.'
 }
 
 $ModeLabel = if ($Release) { 'signed release' } else { 'unsigned developer' }
@@ -156,6 +223,21 @@ try {
     -FilePath $VenvPython `
     -Arguments @((Join-Path $PSScriptRoot 'validate_change_trace.py')) `
     -Description 'Change-trace validation'
+  # On a clean checkout the call above compares nothing, so compare the release range too.
+  if ($null -ne $SourceEvidence.trace_base -and $SourceEvidence.trace_base.required) {
+    Invoke-NativeChecked `
+      -FilePath $VenvPython `
+      -Arguments @((Join-Path $PSScriptRoot 'validate_change_trace.py'), '--base-ref', $SourceEvidence.trace_base.commit) `
+      -Description 'Release range change-trace validation'
+  }
+  Invoke-NativeChecked `
+    -FilePath $VenvPython `
+    -Arguments @((Join-Path $PSScriptRoot 'sync_version.py'), 'check') `
+    -Description 'Version mirror check'
+  Invoke-NativeChecked `
+    -FilePath $VenvPython `
+    -Arguments @((Join-Path $PSScriptRoot 'refresh_locks.py'), 'check') `
+    -Description 'Dependency lock check'
 
   Write-Host '[INFO] Running isolated source smoke with the governed Python environment' -ForegroundColor Cyan
   $SmokeArguments = @(
@@ -185,6 +267,9 @@ try {
   }
   if ($DiscardPriorOutputs) {
     $BuildArguments += '-DiscardPriorOutputs'
+  }
+  if ($TraceBase) {
+    $BuildArguments += @('-TraceBase', $TraceBase)
   }
 
   Write-Host ("[INFO] Running canonical {0} build" -f $ModeLabel) -ForegroundColor Cyan
@@ -220,6 +305,19 @@ try {
       throw "Release artifact signer '$actualThumbprint' did not match expected '$expectedThumbprint'."
     }
     $VerifiedArtifacts += $BundleArtifact
+
+    # Written last, and only here: a direct build, a plan and an unsigned gate never write it.
+    Invoke-NativeChecked `
+      -FilePath $VenvPython `
+      -Arguments @(
+        '-B', $DistributionScript, 'receipt',
+        '--dist', $DistDir,
+        '--version', $Version,
+        '--invocation', $GateInvocation,
+        '--started-utc', $GateStarted,
+        '--commit', $SourceEvidence.source.head
+      ) `
+      -Description 'Release gate receipt'
   }
 
   Write-Host '[PASS] Release check passed.' -ForegroundColor Green
