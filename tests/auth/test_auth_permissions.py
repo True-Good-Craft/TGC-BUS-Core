@@ -70,7 +70,7 @@ def _login(bus_client, username: str, password: str = OWNER_PASSWORD) -> TestCli
     return client
 
 
-def test_claimed_owner_can_access_representative_permission_families(bus_client):
+def test_claimed_owner_can_access_representative_permission_families(bus_client, offline_manifest_fetch):
     client = bus_client["client"]
     _setup_owner(client)
 
@@ -93,6 +93,7 @@ def test_claimed_owner_can_access_representative_permission_families(bus_client)
     for method, path, kwargs in cases:
         response = getattr(client, method)(path, **kwargs)
         assert response.status_code == 200, f"{method.upper()} {path}: {response.text}"
+    offline_manifest_fetch.assert_called_once()
 
 
 def test_owner_can_opt_out_with_business_writes_disabled(bus_client, monkeypatch):

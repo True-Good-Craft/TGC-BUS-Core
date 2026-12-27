@@ -48,6 +48,44 @@ function Test-TcpPortInUse {
 $scriptDir = Split-Path -Parent $PSCommandPath
 $repoRoot = Resolve-Path (Join-Path $scriptDir "..")
 
+function Test-RuntimeImports([string]$Python) {
+  $ErrorActionPreference = "Continue"
+  $global:LASTEXITCODE = 1
+  Push-Location -LiteralPath $repoRoot
+  try { & $Python -c "import fastapi, uvicorn" *> $null }
+  catch { return $false }
+  finally { Pop-Location }
+  return $LASTEXITCODE -eq 0
+}
+
+# Select and check the interpreter before creating anything, probing ports or
+# starting the server. -PythonPath replaces the repository .venv.
+$usePythonPath = -not [string]::IsNullOrWhiteSpace($PythonPath)
+if ($usePythonPath) {
+  $smokePython = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($PythonPath)
+  if (!(Test-Path $smokePython -PathType Leaf)) {
+    throw "Smoke Python not found: $smokePython"
+  }
+} else {
+  $smokePython = Join-Path $repoRoot ".venv\Scripts\python.exe"
+}
+
+if (-not ((Test-Path -LiteralPath $smokePython -PathType Leaf) -and (Test-RuntimeImports $smokePython))) {
+  if ($usePythonPath) {
+    Write-Host "[smoke] The -PythonPath interpreter cannot import fastapi and uvicorn:" -ForegroundColor Red
+    Write-Host "  $smokePython"
+    Write-Host "[smoke] Nothing was installed. Prepare that environment from requirements-windows.lock.txt." -ForegroundColor Yellow
+  } else {
+    Write-Host "[smoke] A prepared .venv is required. It is missing or cannot import fastapi and uvicorn:" -ForegroundColor Red
+    Write-Host "  $smokePython"
+    Write-Host "[smoke] Nothing was created or installed. Set it up once from the repository root:" -ForegroundColor Yellow
+    Write-Host "  py -3.11 -m venv .venv"
+    Write-Host "  .\.venv\Scripts\python.exe -m pip install --require-hashes -r requirements-windows.lock.txt"
+  }
+  Write-Host "See 'Run Natively (Windows)' in README.md."
+  exit 1
+}
+
 $hadOriginalBusDb = $null -ne (Get-Item Env:BUS_DB -ErrorAction SilentlyContinue)
 $originalBusDb = $env:BUS_DB
 $hadOriginalLocalAppData = $null -ne (Get-Item Env:LOCALAPPDATA -ErrorAction SilentlyContinue)
@@ -64,6 +102,8 @@ $hadOriginalBusMode = $null -ne (Get-Item Env:BUS_MODE -ErrorAction SilentlyCont
 $originalBusMode = $env:BUS_MODE
 $hadOriginalPythonPath = $null -ne (Get-Item Env:PYTHONPATH -ErrorAction SilentlyContinue)
 $originalPythonPath = $env:PYTHONPATH
+$hadOriginalPythonUtf8 = $null -ne (Get-Item Env:PYTHONUTF8 -ErrorAction SilentlyContinue)
+$originalPythonUtf8 = $env:PYTHONUTF8
 
 $guid = [guid]::NewGuid().ToString()
 $tempRoot = [System.IO.Path]::GetTempPath()
@@ -82,6 +122,7 @@ try {
   $env:BUSCORE_HOME = Join-Path $tempDir "BUSCore"
   $env:BUS_MODE = "prod"
   $env:PYTHONPATH = [string]$repoRoot
+  $env:PYTHONUTF8 = "1"
   Write-Host ("[smoke] BUS_DB -> {0}" -f $tempDbPath)
   Write-Host "[smoke] BUS_DEV -> 0"
   if (Test-TcpPortInUse -TargetHost $BindHost -Port $Port) {
@@ -90,30 +131,14 @@ try {
     Write-Host ("[smoke] Port {0} busy; using isolated port {1}" -f $requestedPort, $Port)
   }
 
-  if ([string]::IsNullOrWhiteSpace($PythonPath)) {
-    $launchScript = Join-Path $scriptDir "launch.ps1"
-    $server = Start-Process -FilePath "powershell" -ArgumentList @(
-      "-NoProfile",
-      "-ExecutionPolicy", "Bypass",
-      "-File", ('"{0}"' -f $launchScript),
-      "-BindHost", $BindHost,
-      "-Port", $Port,
-      "-Quiet"
-    ) -WorkingDirectory $repoRoot -PassThru
-  } else {
-    $resolvedPython = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($PythonPath)
-    if (!(Test-Path $resolvedPython -PathType Leaf)) {
-      throw "Smoke Python not found: $resolvedPython"
-    }
-    Write-Host ("[smoke] Python -> {0}" -f $resolvedPython)
-    $server = Start-Process -FilePath $resolvedPython -ArgumentList @(
-      "-m", "uvicorn",
-      "core.api.http:create_app",
-      "--factory",
-      "--host", $BindHost,
-      "--port", $Port
-    ) -WorkingDirectory $repoRoot -PassThru
-  }
+  Write-Host ("[smoke] Python -> {0}" -f $smokePython)
+  $server = Start-Process -FilePath $smokePython -ArgumentList @(
+    "-m", "uvicorn",
+    "core.api.http:create_app",
+    "--factory",
+    "--host", $BindHost,
+    "--port", $Port
+  ) -WorkingDirectory $repoRoot -PassThru
 
   $healthUrl = "http://{0}:{1}/health" -f $BindHost, $Port
   $deadline = (Get-Date).AddSeconds($HealthTimeoutSec)
@@ -201,6 +226,12 @@ finally {
     $env:PYTHONPATH = $originalPythonPath
   } else {
     Remove-Item Env:PYTHONPATH -ErrorAction SilentlyContinue
+  }
+
+  if ($hadOriginalPythonUtf8) {
+    $env:PYTHONUTF8 = $originalPythonUtf8
+  } else {
+    Remove-Item Env:PYTHONUTF8 -ErrorAction SilentlyContinue
   }
 
   try {

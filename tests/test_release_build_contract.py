@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 from __future__ import annotations
 
+import re
 import zipfile
 from pathlib import Path
 from types import SimpleNamespace
@@ -43,10 +44,11 @@ def test_build_toolchain_is_pinned_and_includes_runtime_requirements() -> None:
     windows_lock = _read("requirements-windows.lock.txt")
 
     assert "-r requirements.txt" in requirements
-    assert "pyinstaller==6.21.0" in requirements
-    assert "pyinstaller-hooks-contrib==2026.6" in requirements
-    assert "pyinstaller==6.21.0 \\" in windows_lock
-    assert "--hash=sha256:" in windows_lock
+    for name in ("pyinstaller", "pyinstaller-hooks-contrib"):
+        pin = re.search(rf"^{name}==([0-9][0-9A-Za-z.+!-]*)$", requirements, re.MULTILINE)
+        assert pin, f"{name} must be exactly pinned"
+        entry = rf"^{name}=={re.escape(pin[1])} \\\n\s+--hash=sha256:[0-9a-f]{{64}}"
+        assert re.search(entry, windows_lock, re.MULTILINE), f"{name} pin or hash missing from Windows lock"
 
 
 @pytest.mark.unit

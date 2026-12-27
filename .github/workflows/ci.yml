@@ -50,7 +50,9 @@ jobs:
           cache-dependency-path: ${{ matrix.lockfile }}
 
       - name: Install locked runtime and test tooling
+        shell: bash
         run: |
+          set -e
           python -m pip install "pip==26.2.1"
           python -m pip install --require-hashes -r "${{ matrix.lockfile }}"
           python -m pip install --require-hashes -r "${{ matrix.test-lockfile }}"

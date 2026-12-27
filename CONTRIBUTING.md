@@ -31,7 +31,9 @@ python scripts\validate_change_trace.py
 
 The governed Windows release-readiness gate is `scripts\release-check.ps1`. It creates a clean dependency environment, may contact configured package indexes, and runs compilation, tests, governance, isolated local launch smoke, and build work. Its build implementation recursively replaces existing repository `build/` and `dist/`, so record their state and obtain an explicit preserve/discard decision first. The gate is mutating, can be lengthy, and is not a read-only diagnostic. Run it only when that validation/build scope is approved. Its release/signing mode requires separate explicit owner approval and accesses the Windows certificate provider plus configured timestamp service.
 
-Use `scripts\smoke.ps1` or `scripts\smoke_isolated.ps1` only when the requested test scope calls for them. There is no canonical `buscore-smoke.ps1`.
+Do not run `scripts\smoke.ps1` against a running application. It writes test records to whichever server answers. Reserve `scripts\smoke_isolated.ps1` for approved runs after verifying that the target is disposable. There is no canonical `buscore-smoke.ps1`.
+
+`scripts\smoke_isolated.ps1` and `scripts\launch.ps1` use an already prepared `.venv` (or, for smoke, `-PythonPath`) and never install dependencies. Prepare it once and repeat the hash-locked install after lock changes, as described in [README, Run Natively (Windows)](README.md#run-natively-windows). The helpers only check that `fastapi` and `uvicorn` import. For development, `scripts\launch.ps1` uses the first available database path in this order: `-DbPath`, `BUS_DB`, then `data\app.db`. Relative paths resolve from the repository root. Use only development databases for overrides.
 
 Record commands, results, skipped gates, and environmental blockers. Do not claim a gate passed when it was not run.
 

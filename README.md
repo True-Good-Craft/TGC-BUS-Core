@@ -154,7 +154,9 @@ On shells that support inline environment assignment:
 BUS_DEV=1 python launcher.py --dev
 ```
 
-`BUS_DEV=1` exposes development-only surfaces and detailed errors. It does not bypass session authentication and does not suppress or redirect native product telemetry. Run `scripts/smoke.ps1` separately when that test action is approved.
+`BUS_DEV=1` exposes development-only surfaces and detailed errors. It does not bypass session authentication and does not suppress or redirect native product telemetry.
+
+Do not run write-producing smoke tests against a running application. They create items, contacts, stock, purchase and manufacturing records on whatever server answers, which can hold your real data. The dedicated isolated helper, `scripts\smoke_isolated.ps1`, is for approved procedures only. Verification of the server it targets is still pending, so do not treat its isolation as proven.
 
 Development scripts are included in the source tree.
 
@@ -246,6 +248,16 @@ UI:
 ```
 http://localhost:8765/ui/shell.html
 ```
+
+### The prepared `.venv`
+
+- Create `.venv` once. After a lock file changes, for example when you update your checkout, run the `--require-hashes` install again. Nothing detects an out-of-date `.venv` for you.
+- The smoke and development helpers (`run-smoke.bat`, `scripts\smoke_isolated.ps1`, `scripts\launch.ps1`) use this `.venv`. They never create it or install into it. `smoke_isolated.ps1 -PythonPath` uses the interpreter you name instead.
+- Before starting, the helpers check only that the interpreter exists and can import `fastapi` and `uvicorn`. Passing that check does not show that the environment matches the lock files.
+- Tested versions are Python 3.11 for native Windows and release builds, and Python 3.12 for Linux CI and Docker. Other versions are not blocked, but they are unverified.
+- The build script and the release gate still install their own hash-locked dependencies as part of an approved build.
+
+> For development, `scripts\launch.ps1` uses the first available database path in this order: `-DbPath`, `BUS_DB`, then `data\app.db`. Relative paths resolve from the repository root. Use only development databases for overrides. `-DbPath` selects only the database. It does not isolate other application state, such as journals or exports.
 
 ---
 ## Data & Persistence
