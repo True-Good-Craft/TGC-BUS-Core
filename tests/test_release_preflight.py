@@ -774,6 +774,208 @@ def test_the_record_is_the_last_build_step():
     assert script.index('-Label "signed-versioned"') < write
 
 
+# --- The read-only plan --------------------------------------------------------
+
+
+def _planned(repo: Repo) -> Repo:
+    _with_build_scripts(repo)
+    # A stale stat entry: a Git command that may take locks would rewrite the index.
+    os.utime(repo.root / "core" / "app.py", ns=(1_000_000_000, 1_000_000_000))
+    return repo
+
+
+def _snapshot(root: Path) -> dict[str, tuple]:
+    """Every file and folder, including .git, with contents and modification times."""
+    state: dict[str, tuple] = {}
+    for path in root.rglob("*"):
+        data = None if path.is_dir() else hashlib.sha256(path.read_bytes()).hexdigest()
+        state[path.relative_to(root).as_posix()] = (data, path.stat().st_mtime_ns)
+    return state
+
+
+def _plan(repo: Repo, *arguments: str) -> tuple[int, str]:
+    """Run -Plan and require that nothing changed and nothing else was called."""
+    before = _snapshot(repo.root)
+    code, output, calls = _wrapper(repo, "release-check.ps1", "-Plan", *arguments)
+    assert _snapshot(repo.root) == before, output
+    assert calls == [], calls
+    return code, output
+
+
+@WINDOWS_ONLY
+@pytest.mark.parametrize("arguments", [(), ("-Release",)])
+def test_a_ready_plan_writes_nothing(repo, arguments):
+    _planned(repo)
+
+    code, output = _plan(repo, *arguments)
+
+    assert code == 0 and "[READY]" in output and "not a passed build" in output, output
+    assert f"Trace base {BASE_TAG}" in output and "Dependency locks check passed." in output
+    assert "dist/ would be moved to a new dist-previous/<UTC time>/: keep.txt." in output
+    assert "build/ would be deleted" in output and "needs execution" in output
+    assert ("Stage 7: Signing." in output) is bool(arguments)
+    assert "[PASS]" not in output
+
+
+@WINDOWS_ONLY
+def test_the_plan_reports_a_requested_discard_without_doing_it(repo):
+    _planned(repo)
+
+    code, output = _plan(repo, "-DiscardPriorOutputs")
+
+    assert code == 0 and "dist/ would be DELETED" in output, output
+
+
+def _tagged_elsewhere(repo):
+    repo.git("tag", f"v{VERSION}", BASE_TAG + "^{commit}")
+
+
+@WINDOWS_ONLY
+@pytest.mark.parametrize(
+    ("change", "message"),
+    [(_modified, "Staged, modified or untracked"), (_tagged_elsewhere, "already exists at another commit")],
+)
+def test_a_blocked_plan_writes_nothing(repo, change, message):
+    change(_planned(repo))
+
+    code, output = _plan(repo, "-Release")
+
+    assert code == 1 and "[NOT READY]" in output and message in output, output
+
+
+@WINDOWS_ONLY
+def test_an_unsigned_plan_warns_where_the_gate_would(repo):
+    _planned(repo).write("notes.txt", "x\n")
+
+    code, output = _plan(repo)
+
+    assert code == 0 and "[WARN] Staged, modified or untracked: notes.txt" in output, output
+
+
+@WINDOWS_ONLY
+def test_an_unsigned_plan_is_blocked_by_an_untraced_code_change(repo):
+    _planned(repo).write("core/app.py", "VALUE = 9\n")
+
+    code, output = _plan(repo)
+
+    assert code == 1 and "Working-tree change trace failed" in output, output
+
+
+@WINDOWS_ONLY
+def test_an_unsigned_plan_accepts_a_traced_working_tree_change(repo):
+    _planned(repo).write("core/app.py", "VALUE = 9\n")
+    repo.bump(4, RELEASED + "- Again.\n")
+
+    code, output = _plan(repo)
+
+    assert code == 0 and "Working-tree change trace passed." in output, output
+
+
+@WINDOWS_ONLY
+def test_a_plan_on_a_pin_file_change_leaves_the_index_alone(repo):
+    # Only this path reaches git diff through the imported change-trace rules.
+    _planned(repo)
+    text = (repo.root / "pyproject.toml").read_text(encoding="utf-8")
+    repo.write("pyproject.toml", text + "# edited\n")
+
+    code, output = _plan(repo)
+
+    assert code == 1 and "CHANGELOG.md must be updated" in output, output
+
+
+@pytest.mark.parametrize(
+    ("change", "traced"),
+    [(None, False), ("code", False), ("code", True), ("document", False)],
+)
+def test_the_plan_trace_agrees_with_the_change_trace_script(repo, change, traced):
+    if change == "code":
+        repo.write("core/app.py", "VALUE = 9\n")
+    elif change == "document":
+        repo.write("CHANGELOG.md", UNRELEASED)
+    if traced:
+        repo.bump(3)
+    script = subprocess.run(
+        [sys.executable, "-B", str(repo.root / "scripts" / "validate_change_trace.py")],
+        cwd=repo.root, env=repo.env, capture_output=True, text=True, timeout=90,
+    )
+    planned = subprocess.run(
+        [sys.executable, "-B", str(repo.root / "scripts" / "release_preflight.py"), "plan"],
+        cwd=repo.holder, env=repo.env, capture_output=True, text=True, errors="replace", timeout=90,
+    )
+
+    assert ("Working-tree change trace passed." in planned.stdout) is (script.returncode == 0), (
+        planned.stdout + script.stderr
+    )
+
+
+@WINDOWS_ONLY
+def test_an_indeterminate_plan_writes_nothing(repo):
+    _planned(repo)
+    (repo.root / ".git").rename(repo.holder / "moved-git")
+
+    code, output = _plan(repo, "-Release")
+
+    # The working-tree trace cannot run either, so it is not reported as a pass.
+    assert code == 2 and "Git evidence is unavailable" in output, output
+    assert "Working-tree change trace passed." not in output and "[READY]" not in output
+
+
+@WINDOWS_ONLY
+def test_a_plan_that_cannot_determine_the_locks_exits_2(repo):
+    _planned(repo)
+    (repo.root / "scripts" / "refresh_locks.py").write_text("raise SystemExit(2)\n", encoding="utf-8")
+    repo.bump(4)
+    repo.commit("unreadable locks")
+
+    code, output = _plan(repo, "-Release")
+
+    assert code == 2 and "[UNDETERMINED]" in output, output
+
+
+@WINDOWS_ONLY
+def test_a_missing_interpreter_is_indeterminate(repo):
+    _planned(repo)
+    before = _snapshot(repo.root)
+    powershell = Path(os.environ["SystemRoot"]) / "System32" / "WindowsPowerShell" / "v1.0" / "powershell.exe"
+
+    result = subprocess.run(
+        [str(powershell), "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File",
+         str(repo.root / "scripts" / "release-check.ps1"), "-Plan",
+         "-BuildPythonPath", str(repo.holder / "absent.exe")],
+        cwd=repo.holder, env=repo.env, stdin=subprocess.DEVNULL,
+        capture_output=True, text=True, errors="replace", timeout=90,
+    )
+
+    assert result.returncode == 2 and "[UNDETERMINED]" in result.stdout, result.stdout + result.stderr
+    assert _snapshot(repo.root) == before
+
+
+@WINDOWS_ONLY
+def test_a_junction_in_dist_blocks_the_plan(repo):
+    _planned(repo)
+    outside = repo.holder / "outside"
+    outside.mkdir()
+    junction = repo.root / "dist" / "linked"
+    subprocess.run(
+        [os.environ.get("COMSPEC", "cmd.exe"), "/c", "mklink", "/J", str(junction), str(outside)],
+        check=True, capture_output=True,
+    )
+    try:
+        code, output, calls = _wrapper(repo, "release-check.ps1", "-Plan")
+
+        assert code == 1 and "Link or junction inside dist/: dist/linked." in output, output
+        assert calls == [] and list(outside.iterdir()) == []
+    finally:
+        os.rmdir(junction)
+
+
+def test_the_plan_leaves_the_gate_before_any_setup():
+    script = (REPO_ROOT / "scripts" / "release-check.ps1").read_text(encoding="utf-8")
+
+    plan = script.index("if ($Plan) {")
+    assert plan < script.index("'-m', 'venv'") and plan < script.index("$PreflightOutput =")
+
+
 def test_the_gate_wires_the_base_and_both_checks():
     script = (REPO_ROOT / "scripts" / "release-check.ps1").read_text(encoding="utf-8")
 

@@ -88,6 +88,22 @@ The trace base is the highest numeric stable `vX.Y.Z` tag below `VERSION`, and i
 
 Exit code 1 means blocked and 2 means the preflight could not tell. Both stop the build. The lock check needs `packaging`, which the prepared `.venv` has.
 
+## Plan mode
+
+```powershell
+scripts\release-check.ps1 -Plan -Release
+```
+
+`-Plan`, with optional `-Release` and `-TraceBase <revision>`, reports before anything is set up:
+
+- the source commit, tree state and trace base;
+- version governance, version mirrors, locks, change trace and, for `-Release`, the candidate tag and changelog;
+- the interpreter version and the names, not values, of build-related environment variables that are set;
+- what would happen to `build/` and `dist/`, also with `-DiscardPriorOutputs`;
+- the stages, the approval each needs, and the evidence that only execution can give.
+
+It writes nothing. It exits 0 when ready, 1 when blocked and 2 when it cannot tell. Ready is not a passed build, and it grants no approval. The interpreter is the repository `.venv` or `-BuildPythonPath`.
+
 ## Build record
 
 A successful `scripts/build_core.ps1` run writes `dist/BUS-Core-<version>.build.json` beside the artifacts. It names the source commit and tree, whether the source was `clean`, `dirty` (with the paths) or `unknown`, the trace base, the public and effective versions, the lock digest, the Python and PyInstaller versions, and the size, SHA-256 and signature status of each artifact. The [SOT](SOT.md#release-and-update-boundary) lists the fields.
@@ -112,6 +128,7 @@ This is the order of owner decisions and operator actions for a Windows release.
 | --- | --- | --- |
 | 1 | The owner decides the public `VERSION`. Update the mirrors and the changelog, commit, and merge to the default branch. A published version is not reused. | Governance and `sync_version.py check` pass. |
 | 2 | Confirm that `HEAD` is the default branch head and that local tags are current. Refreshing tags needs network access. The [source preflight](#source-preflight) checks the tree, the trace base and `v<VERSION>` against local data only. | The commit ID, written down. |
+| 2a | Run `scripts\release-check.ps1 -Plan -Release`, which changes nothing. Resolve every blocker. See [plan mode](#plan-mode). | `[READY]`, exit code 0. |
 | 3 | The owner decides whether to preserve or discard the current `dist/`. Preserve is the default. | The decision, recorded before running. |
 | 4 | The owner approves package index access for the gate. | The approval. |
 | 5 | The owner approves release mode, which includes certificate and timestamp access. Run `scripts\release-check.ps1 -Release`. | `[INFO] Source commit`, `[INFO] Trace base`, `[INFO] Canonical VERSION`, and `[INFO] Preserved prior dist/ at` if outputs existed. Any `[BLOCKED]` or `[UNKNOWN]` line stops the run before anything is installed. |

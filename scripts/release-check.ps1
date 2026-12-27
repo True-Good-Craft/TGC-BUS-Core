@@ -8,7 +8,8 @@ param(
   [string]$TimestampUrl = "http://timestamp.digicert.com",
   [string]$SignToolPath = "signtool",
   [switch]$DiscardPriorOutputs,
-  [string]$TraceBase = ""
+  [string]$TraceBase = "",
+  [switch]$Plan
 )
 
 $ErrorActionPreference = 'Stop'
@@ -78,6 +79,31 @@ $SeedPython = if ([string]::IsNullOrWhiteSpace($BuildPythonPath)) {
   $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($BuildPythonPath)
 }
 $DistDir = Join-Path $Root 'dist'
+
+# -Plan reports and exits here, before anything is created, installed or launched.
+# Exit codes: 0 ready, 1 blocked, 2 unable to determine.
+if ($Plan) {
+  foreach ($planInput in @($SeedPython, $PreflightScript)) {
+    if (!(Test-Path -LiteralPath $planInput -PathType Leaf)) {
+      Write-Host "[UNDETERMINED] The plan needs a file that is missing: $planInput"
+      exit 2
+    }
+  }
+  $PlanArguments = @('-B', $PreflightScript, 'plan')
+  if ($Release) { $PlanArguments += '--release' }
+  if ($DiscardPriorOutputs) { $PlanArguments += '--discard-prior-outputs' }
+  if ($PSBoundParameters.ContainsKey('TraceBase')) { $PlanArguments += "--trace-base=$TraceBase" }
+  $global:LASTEXITCODE = $null
+  try {
+    $ErrorActionPreference = 'Continue'
+    & $SeedPython @PlanArguments
+  } catch {
+    Write-Host "[UNDETERMINED] The plan could not be run: $($_.Exception.Message)"
+    exit 2
+  }
+  if (@(0, 1) -notcontains $LASTEXITCODE) { exit 2 }
+  exit $LASTEXITCODE
+}
 
 foreach ($requiredPath in @($SmokeScript, $BuildScript, $BuildLock, $TestLock, $PreflightScript)) {
   if (!(Test-Path $requiredPath -PathType Leaf)) {

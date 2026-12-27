@@ -1,11 +1,13 @@
 # Copyright (C) 2025-2026 True Good Craft
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""Source preflight and build record for Windows builds.
+"""Source preflight, read-only plan and build record for Windows builds.
 
 ``check`` reads Git state and version files and runs the offline repository checks. It
 installs nothing, fetches nothing and writes nothing to the repository. Its modes are
 ``unsigned`` (warns about source problems), ``signed`` (refuses them) and ``release``
 (also checks the candidate tag and the changelog).
+
+``plan`` adds what the release gate would do to the same decisions, and writes nothing.
 
 ``record`` reads the source again after a build. Only if nothing changed and the
 artifacts agree does it write one JSON record beside them.
@@ -15,12 +17,14 @@ Exit codes: 0 ready, 1 blocked, 2 unable to determine.
 from __future__ import annotations
 
 import argparse
+import contextlib
 import hashlib
 import importlib.util
 import json
 import os
 import platform
 import re
+import stat
 import subprocess
 import sys
 import tempfile
@@ -37,6 +41,20 @@ MODES = ("unsigned", "signed", "release")
 BUNDLED_ROOTS = ("core", "tgc", "license")
 EVIDENCE_PREFIX = "PREFLIGHT-EVIDENCE="
 BUILD_LOCK = "requirements-windows.lock.txt"
+GATE_INPUTS = (
+    "BUS-Core.spec",
+    BUILD_LOCK,
+    "requirements-test-windows.lock.txt",
+    "scripts/build_core.ps1",
+    "scripts/smoke_isolated.ps1",
+    "scripts/verify_release_artifact.py",
+)
+# Only the names of these are ever printed.
+BUILD_VARIABLES = (
+    "BUS_DB", "BUS_DEV", "BUS_UI_DIR", "BUSCORE_HOME", "BUSCORE_VERSION_FILE",
+    "PIP_CONFIG_FILE", "PIP_EXTRA_INDEX_URL", "PIP_INDEX_URL", "PIP_NO_INDEX",
+    "PYTHONHOME", "PYTHONPATH",
+)
 NUMBER = r"(0|[1-9][0-9]*)"
 VERSION_RE = re.compile(rf"{NUMBER}\.{NUMBER}\.{NUMBER}")
 TAG_RE = re.compile(rf"v{VERSION_RE.pattern}")
@@ -85,6 +103,8 @@ def child_environment() -> dict[str, str]:
     index = int(count) if count.isdigit() else 0
     for key, value in (
         ("core.fsmonitor", "false"),
+        # git diff rewrites a stale index even when optional locks are off.
+        ("diff.autoRefreshIndex", "false"),
         ("core.untrackedCache", "false"),
         ("core.warnAmbiguousRefs", "true"),
     ):
@@ -405,6 +425,179 @@ def evaluate(
     return report
 
 
+def _is_redirection(details: os.stat_result) -> bool:
+    reparse = getattr(details, "st_file_attributes", 0) & getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0)
+    return stat.S_ISLNK(details.st_mode) or bool(reparse)
+
+
+def _redirections(folder: Path) -> list[Path]:
+    """Links and junctions below a folder, without following any of them."""
+    found, pending = [], [folder]
+    while pending:
+        with os.scandir(pending.pop()) as entries:
+            for entry in entries:
+                details = entry.stat(follow_symlinks=False)
+                if _is_redirection(details):
+                    found.append(Path(entry.path))
+                elif stat.S_ISDIR(details.st_mode):
+                    pending.append(Path(entry.path))
+    return found
+
+
+def plan_outputs(root: Path, report: Report, discard: bool) -> None:
+    """What the build would do with build/ and dist/. Only lists them."""
+    present = {}
+    for name in ("build", "dist", "dist-previous"):
+        path = root / name
+        try:
+            details = os.lstat(path)
+        except FileNotFoundError:
+            continue
+        except OSError as exc:
+            report.problem(UNKNOWN, f"{name}/ cannot be examined ({type(exc).__name__}).", required=True)
+            continue
+        if _is_redirection(details):
+            report.problem(BLOCKED, f"{name} is a link or junction. The build would stop.", required=True)
+        elif not stat.S_ISDIR(details.st_mode):
+            report.problem(BLOCKED, f"{name} is not a directory. The build would stop.", required=True)
+        else:
+            present[name] = path
+
+    for name in ("build", "dist"):
+        if name not in present:
+            continue
+        try:
+            links = _redirections(present[name])
+            entries = sorted(os.listdir(present[name]))
+        except OSError as exc:
+            report.problem(UNKNOWN, f"{name}/ cannot be listed ({type(exc).__name__}).", required=True)
+            continue
+        if links:
+            shown = _listing([link.relative_to(root).as_posix() for link in links])
+            report.problem(BLOCKED, f"Link or junction inside {name}/: {shown}.", required=True)
+        if name == "build":
+            report.info("Output: build/ would be deleted, including earlier launch smoke logs.")
+        elif not entries:
+            report.info("Output: dist/ is empty.")
+        elif discard:
+            report.info(f"Output: dist/ would be DELETED (-DiscardPriorOutputs): {_listing(entries)}.")
+        else:
+            report.info(f"Output: dist/ would be moved to a new dist-previous/<UTC time>/: {_listing(entries)}.")
+    if "dist" not in present:
+        report.info("Output: there is no dist/ to preserve.")
+
+
+def plan_stages(release: bool) -> list[str]:
+    stages = [
+        ("Temporary Python 3.11 environment and hash-locked installs", "package index access"),
+        ("Compilation and the full test suite", "test execution"),
+        ("Governance, change trace, version mirror and lock checks", None),
+        ("Isolated source smoke, which starts the app on loopback", "local app launch"),
+        ("Install, output cleanup and PyInstaller build", "build, and preserve or discard of dist/"),
+        ("Frozen launch smoke, which runs the built executable", "covered by the build approval"),
+    ]
+    if release:
+        stages += [
+            ("Signing", "certificate and timestamp access, for every attempt"),
+            ("Signed launch smoke, ZIP and signature verification", "covered by the signing approval"),
+        ]
+    stages.append(("Build record", None))
+    return [
+        f"Stage {number}: {name}. Approval: {approval or 'none'}."
+        for number, (name, approval) in enumerate(stages, 1)
+    ]
+
+
+@contextlib.contextmanager
+def _guarded_git_environment():
+    """Apply the child environment to Git calls made by an imported script."""
+    saved = dict(os.environ)
+    guarded = child_environment()
+    try:
+        os.environ.clear()
+        os.environ.update(guarded)
+        yield
+    finally:
+        os.environ.clear()
+        os.environ.update(saved)
+
+
+def working_tree_trace(root: Path, source: dict) -> tuple[int, str]:
+    """The decision validate_change_trace.py makes without a base, from read-only status.
+
+    Running that script would let ``git diff`` rewrite a stale index, so this uses its
+    rules on the paths the preflight already listed.
+    """
+    if source.get("status") == "unknown":
+        return UNKNOWN, "Git evidence is unavailable"
+    if not (root / "scripts" / "validate_change_trace.py").is_file():
+        return UNKNOWN, "scripts/validate_change_trace.py is missing"
+    import validate_change_trace as trace
+
+    changed = trace.normalize_paths([path for _, path in source["changed"]])
+    if not any(trace.is_control_surface(path) for path in changed):
+        return READY, ""
+    try:
+        with _guarded_git_environment():
+            pin_only = trace.is_pin_only_update(None, changed)
+            errors, _ = trace.check_revision(None, require_advance=not pin_only)
+    except RuntimeError as exc:
+        return UNKNOWN, str(exc)
+    if not pin_only and "CHANGELOG.md" not in changed:
+        errors.insert(0, "CHANGELOG.md must be updated in the same diff.")
+    return (BLOCKED, " ".join(errors)) if errors else (READY, "")
+
+
+def plan(root: Path, release: bool, trace_base: str | None, discard: bool) -> Report:
+    """The preflight decisions plus the rest of what the gate would check and do."""
+    report = evaluate(root, "release" if release else "unsigned", trace_base, run_checks=True)
+
+    code, output = working_tree_trace(root, report.evidence["source"])
+    if code == READY:
+        report.info("Working-tree change trace passed.")
+    else:
+        report.problem(code, f"Working-tree change trace failed: {output}", required=True)
+    python = platform.python_version()
+    if sys.version_info[:2] != (3, 11):
+        report.problem(BLOCKED, f"The gate requires Python 3.11, got {python}.", required=True)
+    else:
+        report.info(f"Interpreter: Python {python}.")
+    for name in GATE_INPUTS:
+        if not (root / name).is_file():
+            report.problem(BLOCKED, f"Missing gate input: {name}.", required=True)
+
+    set_names = [name for name in BUILD_VARIABLES if name in os.environ]
+    report.info(f"Build-related environment variables set (names only): {', '.join(set_names) or 'none'}.")
+    plan_outputs(root, report, discard)
+    for line in plan_stages(release):
+        report.info(line)
+    signing = ", the signature" if release else ""
+    report.info(
+        "Not yet shown, because it needs execution: tests, both launch smokes, the build, "
+        f"its version metadata and archive{signing} and the build record."
+    )
+    report.info("The gate publishes nothing. Tagging, release, mirror, Docker and wiki are separate approvals.")
+    return report
+
+
+def run_plan(root: Path, options: argparse.Namespace) -> int:
+    mode = "signed release" if options.release else "unsigned developer"
+    print(f"Release plan, {mode} mode. Read-only: nothing is created, installed, launched or contacted.")
+    try:
+        report = plan(root, options.release, options.trace_base, options.discard_prior_outputs)
+    except Exception as exc:  # an unexpected failure must not read as blocked or ready
+        print(f"[UNDETERMINED] The plan could not be completed ({type(exc).__name__}: {exc}).")
+        return UNKNOWN
+    print("\n".join(report.lines))
+    if report.code == READY:
+        print("[READY] No blocker found. This is readiness to start, not a passed build.")
+    elif report.code == BLOCKED:
+        print(f"[NOT READY] {len(report.blockers)} blocker(s), {len(report.unknowns)} unknown(s).")
+    else:
+        print(f"[UNDETERMINED] {len(report.unknowns)} item(s) could not be determined.")
+    return report.code
+
+
 def require_unchanged_source(root: Path, recorded: dict) -> None:
     """Refuse if the source differs from what the preflight saw before the build."""
     before = {key: value for key, value in recorded.items() if key != "status"}
@@ -545,6 +738,10 @@ def _parser() -> argparse.ArgumentParser:
     check = commands.add_parser("check", help="check the source before a build", allow_abbrev=False)
     check.add_argument("--mode", choices=MODES, required=True)
     check.add_argument("--trace-base")
+    planned = commands.add_parser("plan", help="report what the release gate would do", allow_abbrev=False)
+    planned.add_argument("--release", action="store_true")
+    planned.add_argument("--discard-prior-outputs", action="store_true")
+    planned.add_argument("--trace-base")
     record = commands.add_parser("record", help="record a finished build", allow_abbrev=False)
     for option in ("--evidence", "--dist", "--name", "--effective-version", "--pyinstaller-version"):
         record.add_argument(option, required=True)
@@ -559,6 +756,8 @@ def main(argv: list[str] | None = None, root: Path | None = None) -> int:
     options = _parser().parse_args(argv)
     if options.command == "record":
         return record_build(root or ROOT, options)
+    if options.command == "plan":
+        return run_plan(root or ROOT, options)
     report = evaluate(root or ROOT, options.mode, options.trace_base)
     print("\n".join(report.lines))
     if report.code == READY:

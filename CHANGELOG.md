@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+### Read-only release plan (1.4.4.31)
+- `scripts/release-check.ps1 -Plan [-Release] [-TraceBase <revision>]` reports blockers, proposed checks, output effects, needed approvals and the evidence that still needs execution, then exits before any setup. Exit code 0 is ready, 1 blocked and 2 unable to determine.
+- It writes nothing. There is no resume feature.
+- Checked with disposable repositories and a stand-in interpreter only. The plan was not run against the real checkout. Public version 1.4.4 is unchanged. Internal revision advanced from `1.4.4.30` to `1.4.4.31`.
+
 ### Windows build record (1.4.4.30)
 - A successful build now writes `dist/BUS-Core-<version>.build.json` beside the artifacts: source commit and state, trace base, versions, lock digest, tool versions, and the size, SHA-256 and signature status of each artifact.
 - The build reads the source again before writing it, and fails without a record if the source changed, a signature status contradicts the build or the ZIP holds a different executable.
