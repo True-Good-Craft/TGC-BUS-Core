@@ -2,6 +2,22 @@
 
 ## [Unreleased]
 
+### Repository hygiene, Echo Wave B first batch (1.4.4.41)
+- Retired the command dispatcher (`core/bus/`) and its action card planner (`core/action_cards/planner.py`). The dispatcher could not be imported and nothing loaded it. The action card model stays because `core/policy/approvals.py` imports it.
+- Retired `core/audit.py` and the empty `core/audit/` package. Their only importer was the dispatcher. Authentication audit (`core/auth/audit.py`) is unchanged.
+- Retired two modules that duplicated active ones: `core/config.py`, which the `core.config` package always shadowed, and `core/settings/reader.py`, whose two functions `core.settings` no longer re-exports. Active settings code, paths and stored files are unchanged.
+- Registered routes and the API schema's operation list were the same before and after. Retired files remain in Git history at commit `d20a77f`.
+- Public version 1.4.4 is unchanged. Internal revision advanced from `1.4.4.40` to `1.4.4.41`.
+
+### Repository hygiene, Echo Wave A (1.4.4.40)
+- Moved the four local-root containment tests from `core/adapters/fs/` to `tests/test_provider_paths.py`, unchanged. The test selector no longer special-cases the old path.
+- Retired `tests/test_master_index.py` and `tests/test_sheets_index.py`. They imported `tgc` modules that are not in the repository, so their 19 test definitions never ran.
+- Retired three unused development helpers: `scripts/validate_finance_flow.py`, `scripts/verify_db.ps1` and `scripts/db_reset.py`. `core/appdb/ensure.py` and all databases and migrations are unchanged.
+- The UI contract audit report is no longer tracked. The audit still writes `reports/ui_contract_audit.md`.
+- `.gitignore` now covers SQLite sidecar files, `data/index_state.json`, its temporary file, `data/settings_plugins.json` and the audit report.
+- Retired files remain in Git history; commit `d20a77f` holds the last copy of each.
+- No product behavior, workflow or build change. Public version 1.4.4 is unchanged. Internal revision advanced from `1.4.4.39` to `1.4.4.40`.
+
 ### Windows fixture environment (1.4.4.39)
 - Run launcher recorder tests from temporary PowerShell files with the same Windows environment isolation as the missing-environment tests. Retain all checks and timeout bounds.
 

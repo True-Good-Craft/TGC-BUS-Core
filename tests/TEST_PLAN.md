@@ -28,8 +28,6 @@ This plan documents **business invariants and API contracts** covered by the sui
 - **Plugin discovery security guard**
   - Internal-core imports are rejected.
   - Non-plugin interfaces are ignored.
-- **Indexing helpers (unit)**
-  - Master index and sheets index logic with fake clients/adapters.
 
 ## What we intentionally do NOT test
 - Framework internals (FastAPI/SQLAlchemy internals).
@@ -55,5 +53,5 @@ This plan documents **business invariants and API contracts** covered by the sui
 | Backup export/restore round-trip | `tests/backup/test_export.py`, `tests/backup/test_restore.py`, `tests/backup/test_smoke_backup_restore.py` |
 | Contacts API behavior | `tests/test_contacts.py` |
 | Plugin import guard / non-plugin rejection | `tests/test_plugin_import_guard.py` |
-| Master index/sheets index helper logic | `tests/test_master_index.py`, `tests/test_sheets_index.py` |
+| Local filesystem root containment | `tests/test_provider_paths.py` |
 | DB path env handling | `tests/test_db_paths.py` |

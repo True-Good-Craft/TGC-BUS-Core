@@ -371,6 +371,7 @@ These follow `VERSION` and are not a second authority:
 * `scripts/ui_contract_audit.py` is the single implementation of the static UI contract audit. `scripts/ui_contract_audit.ps1` and `scripts/ui_contract_audit.sh` are wrappers and MUST NOT carry rules of their own. Python is required. The rules are summarized in the Freeze Notes of `02_API_AND_UI_CONTRACT_MAP.md`.
 * Exit codes are `0` for a completed pass, `1` for completed findings and `2` when the audit could not run, including missing Python, an unreadable or non-UTF-8 source, no source files and a report that cannot be written. An exit of `2` reports no result, and any earlier `reports/ui_contract_audit.md` left in place MUST NOT be read as current.
 * The audit checks source text only. A pass is not evidence of runtime UI behavior.
+* `reports/ui_contract_audit.md` is generated output. It records the run time and local repository path, is not tracked, and `.gitignore` names that exact path. The audit creates `reports/` when needed.
 
 ---
 
@@ -401,6 +402,7 @@ The following are strictly considered regressions or architectural drift and MUS
 ### Legacy/Removal Truth
 
 * Removed dead modules: `core/ui/js/cards/dev.js`, `core/ui/js/cards/fixkit.js`, `core/ui/js/cards/home_donuts.js`, `core/ui/js/cards/organizer.js`, `core/ui/js/cards/tasks.js`, `core/ui/js/cards/tools.js`, `core/ui/js/cards/writes.js`.
+* Removed unused backend modules: `core/bus/`, `core/action_cards/planner.py`, `core/audit.py` with `core/audit/`, `core/config.py` and `core/settings/reader.py`. `core.config` is the `core/config/` package, reader settings belong to `core/settings/reader_state.py`, and authentication audit belongs to `core/auth/audit.py`.
 
 ### Contract-to-Form Parity Truth (Completed Modules)
 

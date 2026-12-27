@@ -74,7 +74,7 @@ def plan(paths, *, floor=0, internal_bump=False, root=ROOT):
             targets.update(files)
             risk = max(risk, level)
             reasons.add(f"{component}: T{level} minimum")
-        elif (name.startswith("tests/") or name == "core/adapters/fs/test_provider_paths.py") and (
+        elif name.startswith("tests/") and (
             PurePosixPath(name).match("test_*.py") and (root / name).is_file()
         ):
             changed_tests.add(name)

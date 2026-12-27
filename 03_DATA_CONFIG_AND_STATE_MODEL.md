@@ -140,7 +140,7 @@ These files exist today, but they are not ideal durable authorities. They are be
 | `%LOCALAPPDATA%\BUSCore\app\config.json` | Legacy compatibility input | Read-only fallback for `writes_enabled`, `role`, `plan_only` only when canonical values are absent | `core/config/manager.py` compatibility read path |
 | `%LOCALAPPDATA%\BUSCore\settings_reader.json` | Canonical | `enabled`, `local_roots`, `drive_includes.*` | `core/settings/reader_state.py` |
 | `config/policy.json` | Canonical | `version`, `mode`, `rules[]` | `core/runtime/policy.py` |
-| `config/plugins.json` | Canonical repo-shipped config | Discovery/command-bus plugin registry toggles | `core/registry/plugins_json.py` |
+| `config/plugins.json` | Legacy repo-shipped config | Discovery plugin registry toggles. Its only runtime reader, the command dispatcher, is retired | `core/registry/plugins_json.py` (no caller) |
 
 ## First-run and onboarding authority
 
