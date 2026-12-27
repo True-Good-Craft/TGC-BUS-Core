@@ -166,13 +166,22 @@ def test_an_unsigned_override_passes_the_guard(tmp_path):
 def test_the_version_variable_is_restored(tmp_path, previous, fails):
     generated = _write(tmp_path / "generated.txt")
     body = LOAD_FUNCTIONS + r'''
+$env:BUSCORE_HOME = "caller-home"
+$env:BUS_DB = "caller-db"
+$env:BUS_UI_DIR = "caller-ui"
+$before = $env:LOCALAPPDATA
 if ($env:PREVIOUS) { $env:BUSCORE_VERSION_FILE = $env:PREVIOUS }
 try {
   Invoke-WithVersionFile -VersionFile $env:GENERATED -Action {
+    $expected = Join-Path (Split-Path -Parent $env:GENERATED) "analysis-profile"
+    if ($env:LOCALAPPDATA -ne $expected -or $env:BUSCORE_HOME -ne (Join-Path $expected "BUSCore") -or
+        $env:BUS_DB -ne (Join-Path $expected "analysis.db") -or $env:BUS_UI_DIR) { throw "unisolated" }
     [Console]::Out.WriteLine("DURING=" + $env:BUSCORE_VERSION_FILE)
     if ($env:FAILS -eq "1") { throw "action failed" }
   }
 } catch { [Console]::Out.WriteLine("ACTION: " + $_.Exception.Message) }
+if ($env:LOCALAPPDATA -ne $before -or $env:BUSCORE_HOME -ne "caller-home" -or
+    $env:BUS_DB -ne "caller-db" -or $env:BUS_UI_DIR -ne "caller-ui") { exit 7 }
 [Console]::Out.WriteLine("AFTER=" + [string](Test-Path Env:BUSCORE_VERSION_FILE) + ":" + $env:BUSCORE_VERSION_FILE)
 '''
     code, output = _powershell(tmp_path, body, PREVIOUS=previous, GENERATED=str(generated),

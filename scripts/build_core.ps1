@@ -386,13 +386,32 @@ function Invoke-WithVersionFile {
   if (!(Test-Path -LiteralPath $VersionFile -PathType Leaf)) {
     throw "Generated version file not found: $VersionFile"
   }
+  # PyInstaller analysis can import modules which initialize application state.
+  $profile = Join-Path (Split-Path -Parent $VersionFile) "analysis-profile"
+  $scoped = @{
+    LOCALAPPDATA = $profile
+    BUSCORE_HOME = (Join-Path $profile "BUSCore")
+    BUS_DB = (Join-Path $profile "analysis.db")
+    BUS_UI_DIR = $null
+    BUS_MANUFACTURING_JOURNAL = $null
+    BUS_INVENTORY_JOURNAL = $null
+  }
+  [void][System.IO.Directory]::CreateDirectory($profile)
+  $saved = @{}
   $savedVersionFile = $env:BUSCORE_VERSION_FILE
   try {
+    foreach ($key in $scoped.Keys) {
+      $saved[$key] = [Environment]::GetEnvironmentVariable($key)
+      [Environment]::SetEnvironmentVariable($key, $scoped[$key])
+    }
     $env:BUSCORE_VERSION_FILE = $VersionFile
     & $Action
   } finally {
     # Assigning $null removes the variable, restoring an unset caller state.
     $env:BUSCORE_VERSION_FILE = $savedVersionFile
+    foreach ($key in $saved.Keys) {
+      [Environment]::SetEnvironmentVariable($key, $saved[$key])
+    }
   }
 }
 

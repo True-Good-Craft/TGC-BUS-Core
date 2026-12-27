@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+### Packaging analysis isolation (1.4.4.37)
+- Redirect application state created by PyInstaller analysis to a scratch profile and restore the caller environment even if analysis fails.
+
 ### Isolate smoke verification (1.4.4.36)
 - The isolated source helper checks disposable paths and a per-run health marker before sending smoke requests under a unique loopback URL prefix.
 - The frozen launch check sets BUSCORE_HOME to its own profile. Both helpers clear inherited journal and UI overrides for the child and restore them on exit.
