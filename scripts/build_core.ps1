@@ -214,9 +214,16 @@ function Assert-LaunchSmoke {
   $savedLocalAppData = $env:LOCALAPPDATA
   $savedBusMode = $env:BUS_MODE
   $savedBusDb = $env:BUS_DB
+  $savedBusCoreHome = $env:BUSCORE_HOME
+  $savedOverrides = @{}
   $process = $null
   try {
     $env:LOCALAPPDATA = $localAppData
+    foreach ($key in @("BUS_UI_DIR", "BUS_MANUFACTURING_JOURNAL", "BUS_INVENTORY_JOURNAL")) {
+      $savedOverrides[$key] = [Environment]::GetEnvironmentVariable($key)
+      [Environment]::SetEnvironmentVariable($key, $null)
+    }
+    $env:BUSCORE_HOME = $configRoot
     $env:BUS_MODE = "demo"
     Remove-Item Env:BUS_DB -ErrorAction SilentlyContinue
 
@@ -264,6 +271,10 @@ function Assert-LaunchSmoke {
       }
     }
     $env:LOCALAPPDATA = $savedLocalAppData
+    foreach ($key in $savedOverrides.Keys) {
+      [Environment]::SetEnvironmentVariable($key, $savedOverrides[$key])
+    }
+    $env:BUSCORE_HOME = $savedBusCoreHome
     $env:BUS_MODE = $savedBusMode
     if ($null -eq $savedBusDb) {
       Remove-Item Env:BUS_DB -ErrorAction SilentlyContinue

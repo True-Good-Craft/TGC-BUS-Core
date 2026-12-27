@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Isolate smoke verification (1.4.4.36)
+- The isolated source helper checks disposable paths and a per-run health marker before sending smoke requests under a unique loopback URL prefix.
+- The frozen launch check sets BUSCORE_HOME to its own profile. Both helpers clear inherited journal and UI overrides for the child and restore them on exit.
+
 ### Gate receipt and publication handoff (1.4.4.35)
 - A passed `release-check.ps1 -Release` writes a receipt beside the build record, after its last check. Each release attempt first renames an earlier receipt, so a failed attempt leaves none in place. Direct builds, plans and unsigned gates write none.
 - `scripts/release_distribution.py handoff` compares the receipt, record, artifact bytes and `HEAD`, then writes a request under the ignored `publication/<VERSION>/`. It publishes and contacts nothing, and a request is not an approval.
