@@ -2,6 +2,64 @@
 
 ## [Unreleased]
 
+### Windows build metadata, prior outputs and archive checks (1.4.4.27)
+- The build writes its Windows version file to `build/version-info/` and no longer rewrites the tracked `scripts/_win_version_info.txt`. `BUS-Core.spec` reads the file named by `BUSCORE_VERSION_FILE`, or the tracked file in a direct spec build, and fails if the named file is missing.
+- The build now reads the versioned executable's version resource and stops if the numeric or text fields are absent or differ from the generated file.
+- `-Version` is for unsigned development builds. `-Release` and `-Sign` now refuse it.
+- A non-empty `dist/` is moved to `dist-previous/<UTC time>/` instead of being deleted. `-DiscardPriorOutputs`, also on `release-check.ps1`, discards the current `dist/` only. The build stops on a link or junction, a failed move or a failed cleanup.
+- Removed a repeated inspection of the unsigned executable. The ZIP entry rules now live in `scripts/verify_release_artifact.py`, which also refuses repeated and case-variant required entries and extra empty folders.
+- Checked with offline fixtures only. No real build was run. Public version 1.4.4 is unchanged. Internal revision advanced from `1.4.4.26` to `1.4.4.27`.
+
+### Windows path properties and offline update checks (1.4.4.26)
+- Generate valid Windows filenames for positive filesystem properties. Keep hostile payload and traversal inputs unrestricted by the filename filter.
+- Stub manifest transport in the update contract and owner permission tests. Both tests require the service to reach the stub.
+- Clarify development database scope and warn against running write-producing smoke checks on normal application data.
+
+### Retired the launch helper's -Smoke switch (1.4.4.25)
+- `scripts/launch.ps1 -Smoke` now exits 1 with guidance before changing anything or checking Python, also with `-Quiet`, `-DbPath` or `-Reload`. `-Smoke:$false` launches as before.
+- The old check ran `smoke.ps1` only after the helper's own server had stopped, so it could not test that server and could reach another one on the same port.
+- Use `scripts/smoke_isolated.ps1`, which runs against a temporary database. Normal helper launches, database selection, the isolated helper and `smoke.ps1` are unchanged. Public version 1.4.4 is unchanged. Internal revision advanced from `1.4.4.24` to `1.4.4.25`.
+
+### Development database selection (1.4.4.24)
+- scripts/launch.ps1 now passes an absolute BUS_DB to the server, preferring -DbPath over inherited BUS_DB and otherwise using the repository data/app.db. The previous helper could silently use the normal application database.
+- The helper restores BUS_DB on exit. Native startup, isolated smoke and the order of -Smoke checks are unchanged.
+
+### Prepared Windows environment for smoke and dev helpers (1.4.4.23)
+- `scripts/launch.ps1` no longer creates `.venv` or installs packages. It stops with setup steps unless the repository `.venv` can import `fastapi` and `uvicorn`, also under `-Quiet`. An existing `.venv\.req.hash` is left in place and ignored.
+- `scripts/smoke_isolated.ps1`, and so `run-smoke.bat`, starts the server directly from that `.venv`, or from `-PythonPath`, after the same check and with `PYTHONUTF8=1`.
+- The launcher's missing-dependency message now points to the prepared environment instructions instead of an unhashed install.
+- Documented one-time setup, reinstalling after lock changes, the limits of the check and the tested Python versions in `README.md`, `docs/windows-runbook.md`, `CONTRIBUTING.md` and `SOT.md` section 2.
+- Database selection and `-Smoke` ordering in `launch.ps1` are unchanged and recorded as open limits. No dependency, lock or workflow changed. Neither helper was run against a real environment. Public version 1.4.4 is unchanged. Internal revision advanced from `1.4.4.22` to `1.4.4.23`.
+
+### Stop CI on a failed locked install (1.4.4.22)
+- Use Bash with immediate error handling for the shared Windows and Linux install step. A later successful pip check can no longer hide a failed runtime or test install.
+- Added a workflow regression check. Package inputs, locks and public version remain unchanged.
+
+### Dependency lock refresh tool (1.4.4.21)
+- Added `scripts/refresh_locks.py` with an offline `check`, and `preview` and `apply` modes that resolve all five locks with uv 0.11.33 against one cutoff, validate them together, and keep existing pins unless an upgrade is named.
+- Replaced copied version numbers in the dependency and release build contract tests with input-to-lock checks. Required package names, exact pins, target-specific presence and absence, hashes and the workflow assertions are still checked, and a new test keeps the `pyproject.toml` build pins in step with `requirements-build.txt`.
+- Updated `docs/dependency-management.md` and `SOT.md` section 3.
+- No input, lock, workflow or dependency changed. `preview` and `apply` have only run against a fake resolver. Public version 1.4.4 is unchanged. Internal revision advanced from `1.4.4.20` to `1.4.4.21`.
+
+### Docker publication (1.4.4.20)
+- Pull requests build the image without publishing. Merging to main no longer updates GHCR.
+- The owner manually publishes latest and a commit SHA tag from main. Configure the repository Actions variable `BUS_CORE_DOCKER_PUBLISHER` with the owner's GitHub login before first use.
+
+### One shared UI contract audit (1.4.4.19)
+- Replaced the separate PowerShell and Bash audit rules with `scripts/ui_contract_audit.py`. `scripts/ui_contract_audit.ps1` and `scripts/ui_contract_audit.sh` keep their names and report path and are now wrappers. Python is required.
+- Exit codes are now `0` pass, `1` findings and `2` could not run. A missing or unreadable source no longer passes.
+- The Bash entry point now runs the auth endpoint containment check, and its payload-key check excludes only `token.js`, as the PowerShell audit did.
+- The report follows the PowerShell layout, lists the rules instead of search commands, sorts matches and keeps matched source text unaltered.
+- Added tests for the rules, both wrappers and containment. No rule or scanned folder was added; the structural guard, UI and CI are unchanged.
+- Application behavior and public version 1.4.4 are unchanged. Internal revision advanced from `1.4.4.18` to `1.4.4.19`.
+
+### Release documentation hygiene and drift checks (1.4.4.18)
+- Relabelled the second `Unreleased` heading in this file as historical development notes, keeping its contents, and removed the relative "Previous Release" label from 1.0.3.
+- Removed the outdated "What Changed Since Laser Everything" section, the screenshot-refresh notice and the then empty Interface Gallery heading from `README.md`.
+- Removed two redundant product version numbers from `SOT.md` prose and set its `Updated` date to the date of this edit. No application policy changed.
+- Added two read-only checks to `tests/test_version_drift.py`: outdated current `BUS Core vX.Y.Z` claims in `README.md` and `SOT.md`, and exactly one leading `Unreleased` heading in this file. Release headings are not compared with `VERSION`, and neither check says whether a version is published.
+- Application behavior and public version 1.4.4 are unchanged. Internal revision advanced from `1.4.4.17` to `1.4.4.18`.
+
 ### Public version synchronization (1.4.4.17)
 - Added `scripts/sync_version.py` with read-only `check` and `preview` modes and an explicit `apply` mode for the public version mirrors of `core/version.py` `VERSION`. It changes only stale values and writes nothing when a value is missing, repeated or malformed.
 - Added fixture tests, including one that checks the repository's own mirrors, so the full suite now fails on stale Windows `filevers` or `prodvers` values. Updated `SOT.md` §3.
@@ -414,10 +472,10 @@
 - Bumped `VERSION` from `1.0.3` to `1.0.4`
 - Bumped `INTERNAL_VERSION` from `1.0.3.3` to `1.0.4.0`
 
-## [1.0.3] - Previous Release
+## [1.0.3]
 - Bumped `VERSION` from `1.0.2` to `1.0.3`
 
-## [Unreleased]
+## Historical development notes
 
 ### Changed
 - Bumped `INTERNAL_VERSION` from `1.1.1.14` to `1.1.1.15` for the recovery UI entry-point patch without changing public `VERSION`.

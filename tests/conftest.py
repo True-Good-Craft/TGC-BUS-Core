@@ -218,6 +218,18 @@ def _isolated_bus_client(
 
 
 @pytest.fixture()
+def offline_manifest_fetch(monkeypatch: pytest.MonkeyPatch):
+    """Exercise the real update route and service without a Lighthouse request."""
+    from unittest.mock import Mock
+
+    from core.services.update import UpdateCheckError, UpdateService
+
+    fetch = Mock(side_effect=UpdateCheckError("network_error", "Offline test"))
+    monkeypatch.setattr(UpdateService, "_http_fetch_manifest", staticmethod(fetch))
+    return fetch
+
+
+@pytest.fixture()
 def bus_db_path(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     db_path = tmp_path / "app.db"
     monkeypatch.setenv("BUS_DB", str(db_path))

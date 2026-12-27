@@ -1,13 +1,60 @@
 name: Publish Docker image (latest)
 
 on:
-  push:
-    branches: [ "main" ]
+  pull_request:
+  workflow_dispatch:
 
 permissions: {}
 
 jobs:
+  verify-image:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Build image without publishing
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          push: false
+
+  authorize:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Require the designated owner on main
+        env:
+          PUBLISHER: ${{ vars.BUS_CORE_DOCKER_PUBLISHER }}
+        shell: bash
+        run: |
+          if [[ "$GITHUB_REPOSITORY" != "True-Good-Craft/TGC-BUS-Core" ||
+                "$GITHUB_REF" != "refs/heads/main" ||
+                -z "$PUBLISHER" ||
+                "$GITHUB_ACTOR" != "$PUBLISHER" ||
+                "$GITHUB_TRIGGERING_ACTOR" != "$PUBLISHER" ]]; then
+            echo "::error::Only the configured BUS_CORE_DOCKER_PUBLISHER may publish or rerun from main."
+            exit 1
+          fi
+
   build-and-push:
+    needs: authorize
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    concurrency:
+      group: bus-core-docker-latest
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:

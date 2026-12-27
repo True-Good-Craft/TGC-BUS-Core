@@ -6,7 +6,8 @@ param(
   [string]$BuildPythonPath = "",
   [string]$SignerThumbprint = "55474aa9a2d562022a6590d487045e069457f985",
   [string]$TimestampUrl = "http://timestamp.digicert.com",
-  [string]$SignToolPath = "signtool"
+  [string]$SignToolPath = "signtool",
+  [switch]$DiscardPriorOutputs
 )
 
 $ErrorActionPreference = 'Stop'
@@ -181,6 +182,9 @@ try {
       '-TimestampUrl', $TimestampUrl,
       '-SignToolPath', $SignToolPath
     )
+  }
+  if ($DiscardPriorOutputs) {
+    $BuildArguments += '-DiscardPriorOutputs'
   }
 
   Write-Host ("[INFO] Running canonical {0} build" -f $ModeLabel) -ForegroundColor Cyan

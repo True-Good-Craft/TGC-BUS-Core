@@ -1,7 +1,8 @@
 # Copyright (C) 2025-2026 True Good Craft
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # scripts/launch.ps1
-# Dev/smoke helper for the canonical FastAPI factory.
+# Development helper for the canonical FastAPI factory, formerly the Dev/smoke helper.
+# Its -Smoke switch is retired; scripts\smoke_isolated.ps1 is the smoke helper.
 # This is not the supported native app entry; use launcher.py / Run Core.bat.
 param(
   [string]$BindHost = "127.0.0.1",
@@ -11,6 +12,18 @@ param(
   [switch]$Quiet,
   [switch]$Smoke
 )
+
+# -Smoke stays declared so that it is rejected rather than silently ignored.
+# Reject it before changing location, environment or files, or running anything.
+if ($Smoke) {
+  # Shown even with -Quiet.
+  Write-Host "[launch] -Smoke is retired and nothing was started." -ForegroundColor Red
+  Write-Host "Use the dedicated helper, which runs against a temporary database:"
+  Write-Host "  .\scripts\smoke_isolated.ps1"
+  Write-Host "It accepts -Port, -BindHost and -PythonPath."
+  Write-Host "-DbPath, -Reload and -Quiet do not carry over to it."
+  exit 1
+}
 
 # WinPS 5.1-safe color echo
 function Say([string]$Text, [string]$Color = "White") {
@@ -22,57 +35,51 @@ $scriptDir = Split-Path -Parent $PSCommandPath
 $repoRoot  = Resolve-Path (Join-Path $scriptDir "..")
 Push-Location $repoRoot
 
-# Default BUS_DEV to 0 unless explicitly set
-if (-not $env:BUS_DEV) { $env:BUS_DEV = "0" }
+function Test-RuntimeImports([string]$Python) {
+  $ErrorActionPreference = "Continue"
+  $global:LASTEXITCODE = 1
+  try { & $Python -c "import fastapi, uvicorn" *> $null }
+  catch { return $false }
+  return $LASTEXITCODE -eq 0
+}
 
+$originalBusDb = $env:BUS_DB
 try {
-  # Ensure venv
-  $venvPy = Join-Path ".\.venv\Scripts" "python.exe"
-  if (-not (Test-Path $venvPy)) {
-    Say "[launch] Creating venv..." "Cyan"
-    python -m venv .venv
-    if ($LASTEXITCODE -ne 0) { throw "venv creation failed." }
+  # Use the prepared environment only. Check it before any side effect.
+  $venvPy = Join-Path $repoRoot ".venv\Scripts\python.exe"
+  if (-not ((Test-Path -LiteralPath $venvPy -PathType Leaf) -and (Test-RuntimeImports $venvPy))) {
+    # Shown even with -Quiet.
+    Write-Host "[launch] A prepared .venv is required. It is missing or cannot import fastapi and uvicorn:" -ForegroundColor Red
+    Write-Host "  $venvPy"
+    Write-Host "[launch] Nothing was created or installed. Set it up once from the repository root:" -ForegroundColor Yellow
+    Write-Host "  py -3.11 -m venv .venv"
+    Write-Host "  .\.venv\Scripts\python.exe -m pip install --require-hashes -r requirements-windows.lock.txt"
+    Write-Host "See 'Run Natively (Windows)' in README.md."
+    exit 1
   }
 
-  # Conditional pip install by hashing requirements
-  $req = "requirements.txt"
-  if (-not (Test-Path $req)) { throw "Missing requirements.txt at repo root." }
+  # Default BUS_DEV to 0 unless explicitly set
+  if (-not $env:BUS_DEV) { $env:BUS_DEV = "0" }
 
-  $hashPath = ".\.venv\.req.hash"
-  $reqHash  = (Get-FileHash -Algorithm SHA256 $req).Hash
-  $oldHash  = ""
-  if (Test-Path $hashPath) { $oldHash = (Get-Content $hashPath -ErrorAction SilentlyContinue) }
-
-  if ($reqHash -ne $oldHash) {
-    Say "[launch] Installing/updating dependencies..." "Cyan"
-    & $venvPy -m pip install -U -r $req
-    if ($LASTEXITCODE -ne 0) { throw "pip install failed." }
-    $reqHash | Out-File -Encoding ascii $hashPath
-  }
-
-  # Resolve DB path for logging (default: repo data/app.db per SoT)
-  $dbSource = "REPO"
-  $appliedDb = $env:BUS_DB
-
-  if ($appliedDb) {
-    $dbSource = "ENV"
+  # Select the database before starting the factory. PowerShell's current
+  # location can differ from the process working directory used by .NET.
+  if ($PSBoundParameters.ContainsKey('DbPath')) {
+    $selectedDb = $DbPath
+  } elseif ($originalBusDb) {
+    $selectedDb = $originalBusDb
   } else {
-    $appliedDb = Join-Path $repoRoot "data\app.db"
+    $selectedDb = 'data\app.db'
   }
-
-  if ($PSBoundParameters.ContainsKey('DbPath') -and $DbPath) {
-    $resolvedParam = $DbPath
-    if (-not (Split-Path -IsAbsolute $resolvedParam)) {
-      $resolvedParam = Join-Path $repoRoot $resolvedParam
-    }
+  if ([string]::IsNullOrWhiteSpace($selectedDb)) {
+    throw "The development database path cannot be blank."
   }
-
-  if (-not (Split-Path -IsAbsolute $appliedDb)) {
-    $appliedDb = Join-Path $repoRoot $appliedDb
+  try {
+    $appliedDb = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($selectedDb)
+    [System.IO.Directory]::CreateDirectory([System.IO.Path]::GetDirectoryName($appliedDb)) | Out-Null
+  } catch {
+    throw "Cannot prepare the development database path. Launch cancelled. $_"
   }
-
-  $dbDir = Split-Path -Parent $appliedDb
-  if (-not (Test-Path $dbDir)) { New-Item -Type Directory -Path $dbDir | Out-Null }
+  $env:BUS_DB = $appliedDb
 
   $env:PYTHONUTF8 = "1"
 
@@ -105,17 +112,10 @@ try {
   # Launch
   Say ("[launch] Starting BUS Core dev helper at http://{0}:{1}" -f $BindHost,$Port) "Green"
   & $venvPy -m uvicorn $appModule @appArgs
-
-  if ($Smoke) {
-    Start-Sleep -Seconds 2
-    Say "[launch] Running smoke.ps1..." "Cyan"
-    # Build URL safely with -f formatting to avoid $var: parsing errors
-    $baseUrl = "http://{0}:{1}" -f $BindHost, $Port
-    pwsh -NoProfile -File "$scriptDir\smoke.ps1" -BaseUrl $baseUrl
-  }
   exit $LASTEXITCODE
 }
 finally {
+  $env:BUS_DB = $originalBusDb
   Pop-Location
 }
 

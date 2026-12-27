@@ -39,9 +39,11 @@ The Windows build probes pywin32 tray bindings and PyInstaller. BUS-Core.spec em
 | Windows one-file EXE | Canonical | `scripts/build_core.ps1` + `BUS-Core.spec` | `dist/BUS-Core.exe`, copied to `dist/BUS-Core-<VERSION>.exe` |
 | Local structural ZIP bundle | Secondary, not a signed public candidate | `scripts/build_core.ps1 -Bundle` | `dist/BUS-Core-<VERSION>.zip`; can be structurally checked but is not the governed signed release path |
 | Canonical signed public release candidate (ZIP) | Canonical | `scripts/build_core.ps1 -Release`, then separately approved external publication | `dist/BUS-Core-<VERSION>.zip`; release mode signs/verifies before bundling, while publication remains outside the build script |
-| Windows version metadata file | Build-written mirror, not a version authority | `scripts/build_core.ps1` (defaults to `VERSION`; an explicit override can differ) | `scripts/_win_version_info.txt` |
+| Windows version metadata mirror | Tracked, checked against `VERSION`; not rewritten by builds | Maintained with `scripts/sync_version.py` | `scripts/_win_version_info.txt`, read by a direct spec build |
+| Windows version metadata for a build | Build output, not a version authority | `scripts/build_core.ps1` (defaults to `VERSION`; an unsigned `-Version` override can differ) | `build/version-info/_win_version_info.txt` |
+| Preserved prior outputs | Kept until the owner removes them | `scripts/build_core.ps1` | `dist-previous/<UTC time>/` |
 | Bundled UI/license assets | Canonical | `BUS-Core.spec` | Embedded in PyInstaller artifact |
-| Docker image | Canonical | `Dockerfile`, `.github/workflows/publish-image.yml` | GHCR tags `latest` and `:<sha>` |
+| Docker image | Canonical | `Dockerfile`, `.github/workflows/publish-image.yml` | GHCR tags `latest` and `:<sha>`, by [manual owner publication](#docker-image-publication) only |
 | Container runtime | Canonical | `docker-compose.yml` | Publishes `127.0.0.1:8765:8765` by default, persists `/data/app.db` |
 
 ## Observed Release Flow
@@ -49,10 +51,10 @@ The Windows build probes pywin32 tray bindings and PyInstaller. BUS-Core.spec em
 1. `core/version.py` is the canonical public version source; runtime and build surfaces read strict SemVer `VERSION`.
 2. `v1.2.0` is superseded by `v1.2.1` because the published Windows artifact was unsigned; do not mutate or reuse the `v1.2.0` release/tag/artifact for the corrected release.
 3. The `v1.2.1` Windows EXE must be Authenticode-signed before packaging/uploading, and the update path must continue rejecting unsigned artifacts such as the `v1.2.0` artifact that failed with status `NotSigned`.
-4. `scripts/build_core.ps1` reads `VERSION` from `core/version.py` unless an explicit override is passed, validates `X.Y.Z`, installs the governed build graph when needed, recursively replaces existing repository `build/` and `dist/` only after environment validation, writes Windows version metadata, builds the one-file EXE, and copies `dist/BUS-Core.exe` to `dist/BUS-Core-<VERSION>.exe`. An approved build must decide whether prior outputs need preservation before execution.
+4. `scripts/build_core.ps1` reads `VERSION` from `core/version.py` unless an explicit override is passed, validates `X.Y.Z`, runs the hash-locked install command on every build (including after the release gate has run its own install), clears `build/` and preserves or discards `dist/` only after environment validation (see [build outputs and recovery](#build-outputs-and-recovery)), writes its own Windows version metadata under `build/version-info/`, builds the one-file EXE, copies `dist/BUS-Core.exe` to `dist/BUS-Core-<VERSION>.exe`, requires identical hashes, inspects the versioned copy and checks its version resource. `-Release` and `-Sign` refuse a `-Version` override. An approved build must decide whether prior outputs are preserved or discarded before execution.
 5. Without `-Sign`, `-Bundle`, or `-Release`, the script remains the normal build path and stops after the versioned EXE copy.
 6. `scripts/build_core.ps1 -Release` now performs the local release build boundary: it builds the versioned EXE, accesses the Windows certificate provider, contacts the configured timestamp service while signing, signs only `dist/BUS-Core-<VERSION>.exe`, verifies Authenticode validity and the signer thumbprint `55474AA9A2D562022A6590D487045E069457F985`, optionally verifies through `signtool`, and bundles `dist/BUS-Core-<VERSION>.zip`.
-7. The release ZIP is created from a clean staging folder and contains only the signed versioned EXE, `README.md`, and `license/` at the ZIP root. Packaging copies the canonical root `SOT.md` to `license/SOT.md` and verifies that exact archive entry, avoiding a divergent source-tree copy.
+7. The release ZIP is created from a clean staging folder and contains only the signed versioned EXE, `README.md`, and `license/` at the ZIP root. Packaging copies the canonical root `SOT.md` to `license/SOT.md`, avoiding a divergent source-tree copy. `scripts/verify_release_artifact.py` then requires exactly one EXE, `README.md` and `license/SOT.md` with those exact names, rejects other root entries including empty folders, inspects the extracted EXE and compares its hash with the release EXE.
 8. The script does not store or automate signing passwords/PINs; any required credential entry remains in the Windows certificate-provider / `signtool` prompt flow.
 9. GitHub release creation, Lighthouse/R2 mirroring, manifest signing, and manifest publication remain outside `scripts/build_core.ps1`.
 10. `scripts/release-check.ps1` is the governed clean Windows gate: it creates a Python 3.11 environment, may contact configured package indexes while installing hash-locked runtime/test graphs, runs compile/tests/governance/isolated local launch smoke, and performs an unsigned build by default or the certificate/timestamp-using signed bundle path only with its separately approved release option.
@@ -66,7 +68,15 @@ The Windows build probes pywin32 tray bindings and PyInstaller. BUS-Core.spec em
 17. The signed manifest is uploaded in place to R2 as `manifest/core/stable.json`. Lighthouse serves/proxies that manifest, but Lighthouse does not own signing authority; the GitHub Actions release workflow does.
 18. `.github/workflows/publish-image.yml` remains a separate container-publish workflow and does not govern Windows release/update version authority.
 
-Release-mirror publication is not atomic: the versioned R2 release asset is uploaded before manifest signing/verification and stable-manifest overwrite. A later failure can leave a partial external mutation requiring separately approved reconciliation. Manual release-mirror dispatch is a publishing mutation, not a diagnostic or harmless backfill: it uses current default-branch tooling, uploads release content to R2, and can repoint the stable manifest to an older requested tag. It requires explicit owner approval. Any push to `main` also triggers GHCR publication, including documentation-only pushes; qualifying wiki-path changes pushed to `main` trigger public wiki publication through `.github/workflows/publish-wiki.yml`.
+Release-mirror publication is not atomic: the versioned R2 release asset is uploaded before manifest signing/verification and stable-manifest overwrite. A later failure can leave a partial external mutation requiring separately approved reconciliation. Manual release-mirror dispatch is a publishing mutation, not a diagnostic or harmless backfill: it uses current default-branch tooling, uploads release content to R2, and can repoint the stable manifest to an older requested tag. It requires explicit owner approval. A push to `main` does not publish a Docker image (see [Docker image publication](#docker-image-publication)); qualifying wiki-path changes pushed to `main` trigger public wiki publication through `.github/workflows/publish-wiki.yml`.
+
+## Build outputs and recovery
+
+- `build/` is scratch. Every build that passes environment validation deletes it, including the previous launch smoke logs. Copy anything you need from it before building.
+- A non-empty `dist/` is moved to a new `dist-previous/<UTC time>/` folder. Nothing prunes these folders. `release-check.ps1` preserves them the same way.
+- `-DiscardPriorOutputs` deletes the current `dist/` and needs explicit owner authorization for those artifacts. It never authorizes deleting anything under `dist-previous/`, which needs its own authorization.
+- To recover, copy the files you need out of the timestamped folder. To restore the whole folder, first move the current `dist/` elsewhere, then copy the backup to `dist/`.
+- If the build reports a link or junction, a failed move or a failed cleanup, it has stopped. Close whatever holds the file or remove the link yourself, check both folders, then run it again.
 
 ## Docker Deployment Boundary
 
@@ -77,6 +87,29 @@ Any non-loopback deployment requires explicit operator action, a clearly named o
 This flow is trustworthy to the extent that version authority is singular and machine-checked, release manifests are signed, and manual staging now fails closed on unsigned or untrusted manifest metadata. It is not yet a fully automated end-to-end updater, and the docs should not imply otherwise.
 
 Manifest compatibility is a release boundary for this bridge release: deployed clients must still find top-level `latest.version` and `latest.download.url`, while newer clients may additionally read additive metadata, `channels.<channel>` entries, and a top-level embedded `signature`. `channels.stable` should mirror top-level `latest` unless a release owner intentionally documents a divergence. The embedded signature covers deterministic canonical JSON of the manifest after removing top-level `signature`.
+
+### Docker image publication
+
+`.github/workflows/publish-image.yml`, shown in GitHub Actions as **Publish Docker image (latest)**, behaves as follows:
+
+- A pull request builds the image and publishes nothing.
+- A push or merge to `main` publishes nothing.
+- A manual run on `main` pushes `ghcr.io/true-good-craft/tgc-bus-core:latest` and `ghcr.io/true-good-craft/tgc-bus-core:<full commit SHA>`.
+
+`latest` is the last intentionally published Docker build and can lag `main`. Publish only for a public release or an explicitly approved interim build. Windows publication is independent.
+
+Before first use, set the repository Actions variable `BUS_CORE_DOCKER_PUBLISHER` to the owner's GitHub login. The account that started a run, and the account that reruns it, must both match.
+
+Owner procedure:
+
+1. Confirm that the intended commit is the head of `main`.
+2. Manually run **Publish Docker image (latest)** on `main`.
+3. Verify that `latest` and the commit SHA tag resolve to the same digest for that run.
+4. Record the run and the commit SHA.
+
+Do not rerun the publication run of an older release. A rerun publishes that run's commit again and moves `latest` back to it.
+
+Publication does not change any running installation. Operators pull the image and recreate the container separately, keeping the same persistent `/data` volume.
 
 ## Observed Update Check Flow
 

@@ -9,6 +9,7 @@ __pycache__/
 .vscode/
 .idea/
 dist/
+dist-previous/
 build/
 .eggs/
 *.egg-info/

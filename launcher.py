@@ -37,7 +37,8 @@ try:
 except ImportError as e:
     print("!"*60)
     print(f"CRITICAL: Missing dependency - {e}")
-    print("Please run: pip install -r requirements.txt")
+    print("From source: run BUS Core with a .venv prepared from the hash-locked requirements.")
+    print('See "Run Natively (Windows)" in README.md.')
     print("!"*60)
     try:
         input("Press Enter to exit...")

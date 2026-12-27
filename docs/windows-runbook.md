@@ -14,6 +14,14 @@ python launcher.py
 
 The packaged Windows executable uses the same launcher authority.
 
+## Prepared source environment
+
+Set up `.venv` once with the hash-locked install in [README, Run Natively (Windows)](../README.md#run-natively-windows), and repeat that install after a lock file changes. Nothing detects an out-of-date environment.
+
+`run-smoke.bat`, `scripts\smoke_isolated.ps1` and `scripts\launch.ps1` never create `.venv` or install packages. They check only that the interpreter exists and can import `fastapi` and `uvicorn`, not that it matches the lock files. Tested versions are Python 3.11 on native Windows and for releases, and 3.12 on Linux and Docker; other versions are not blocked but are unverified.
+
+For development, `scripts\launch.ps1` uses the first available database path in this order: `-DbPath`, `BUS_DB`, then `data\app.db`. Relative paths resolve from the repository root. Use only development databases for overrides.
+
 ## Explicit development launch
 
 Use development mode only when that runtime mutation is approved:

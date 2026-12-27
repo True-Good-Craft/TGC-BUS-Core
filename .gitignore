@@ -4,6 +4,7 @@ __pycache__/
 *$py.class
 .buildozer/
 dist/
+dist-previous/
 build/
 .eggs/
 *.egg-info/
