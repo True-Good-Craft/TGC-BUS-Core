@@ -110,6 +110,7 @@ def _stub_windows_broker(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setitem(sys.modules, "core.win.sandbox", sandbox_mod)
 
 
+@pytest.mark.integration
 def test_launcher_preflight_blocks_live_owner(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     db_path = tmp_path / "data" / "app.db"
     monkeypatch.setenv("BUS_DB", str(db_path))
@@ -137,6 +138,7 @@ def test_launcher_preflight_blocks_live_owner(tmp_path: Path, monkeypatch: pytes
     assert "port=9999" in message
 
 
+@pytest.mark.unit
 def test_launcher_duplicate_exit_uses_friendly_message(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -170,6 +172,7 @@ def test_launcher_duplicate_exit_uses_friendly_message(
     assert logged == ["BUS Core is already running for this database. pid=123456 port=9999"]
 
 
+@pytest.mark.integration
 def test_launcher_preflight_recovers_stale_lock(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     db_path = tmp_path / "data" / "app.db"
     monkeypatch.setenv("BUS_DB", str(db_path))
@@ -196,6 +199,7 @@ def test_launcher_preflight_recovers_stale_lock(tmp_path: Path, monkeypatch: pyt
         lock.release()
 
 
+@pytest.mark.integration
 def test_different_bus_db_paths_are_independent(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "LocalAppData"))
     import core.runtime.instance_lock as instance_lock
@@ -214,6 +218,7 @@ def test_different_bus_db_paths_are_independent(tmp_path: Path, monkeypatch: pyt
         lock.release()
 
 
+@pytest.mark.integration
 def test_server_only_startup_still_blocks_on_live_owner(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     db_path = tmp_path / "data" / "app.db"
     monkeypatch.setenv("BUS_DB", str(db_path))

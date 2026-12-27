@@ -94,12 +94,14 @@ export async function settingsCard(el) {
 
       <div class="settings-card settings-card--primary">
         <h3>Privacy &amp; telemetry</h3>
-        <label class="settings-check-row">
-          <input type="checkbox" id="setting-telemetry-enabled" class="settings-check">
-          <span>Share limited technical and product-usage events</span>
-        </label>
-        <p class="settings-subtext">Sends only event ID/name, version/channel/OS category, one-time successful-use milestones, update results, and reliability events. No persistent installation ID or business content is included. Turning this off clears the unsent queue.</p>
-        <p class="settings-subtext"><a href="https://buscore.ca/telemetry" target="_blank" rel="noopener noreferrer">Exactly what BUS Core sends and does not send</a></p>
+        <p class="settings-subtext">Optional events include app version, channel, OS category, event name, ID and time, first-use milestones, updates, reliability, and repeated restore attempts, restore completions and import successes or failures. No persistent installation ID or business content is included.</p>
+        <p class="settings-subtext">Turning this off stops new events and new delivery batches. An active batch may continue. Clearing pending and failed events is best effort. Counters remain.</p>
+        <p id="telemetry-preference-status" role="status"></p>
+        <div id="telemetry-actions" hidden>
+          <button type="button" class="btn btn-secondary" id="setting-telemetry-disabled">Don't share</button>
+          <button type="button" class="btn btn-primary" id="setting-telemetry-enabled">Share limited telemetry</button>
+        </div>
+        <p class="settings-subtext"><a href="https://buscore.ca/telemetry" target="_blank" rel="noopener noreferrer">Read about telemetry</a></p>
       </div>
 
       <div class="settings-card settings-card--primary">
@@ -190,10 +192,37 @@ export async function settingsCard(el) {
   root.querySelector('#setting-start-tray').checked = !!launcher.auto_start_in_tray;
   root.querySelector('#setting-backup-dir').value = backup.default_directory || '';
   root.querySelector('#setting-updates-enabled').checked = updatesEnabledAtLoad;
-  root.querySelector('#setting-telemetry-enabled').checked = telemetry.enabled !== false;
+  const canManage = window.BUS_AUTH?.hasPermission?.('settings.manage') === true;
+  const status = root.querySelector('#telemetry-preference-status');
+  const actions = root.querySelector('#telemetry-actions');
+  const share = root.querySelector('#setting-telemetry-enabled');
+  const decline = root.querySelector('#setting-telemetry-disabled');
+  actions.hidden = !canManage;
+  function showPreference(enabled) {
+    status.textContent = enabled === null ? 'No choice recorded. Sharing is off.'
+      : enabled ? 'Sharing is on.' : 'Sharing is off.';
+    if (!canManage) status.textContent += ' Only settings managers can change this choice.';
+    share.disabled = enabled === true;
+    decline.disabled = enabled === false;
+  }
+  showPreference(telemetry.disclosure_acknowledged === true ? telemetry.enabled === true : null);
+  async function chooseTelemetry(enabled) {
+    if (!canManage) return;
+    share.disabled = decline.disabled = true;
+    try {
+      const result = await apiPost('/app/telemetry/preference', { enabled });
+      showPreference(result.enabled);
+    } catch {
+      status.textContent = 'Could not confirm the telemetry choice. Retry or reload Settings.';
+      share.disabled = decline.disabled = false;
+    }
+  }
+  share.addEventListener('click', () => chooseTelemetry(true));
+  decline.addEventListener('click', () => chooseTelemetry(false));
 
   // Handlers
   const btnSave = root.querySelector('#btn-save');
+  btnSave.disabled = !canManage;
   const feedback = root.querySelector('#save-feedback');
 
   themeSelect?.addEventListener('change', () => {
@@ -225,9 +254,6 @@ export async function settingsCard(el) {
 
     try {
       await ensureToken();
-      await apiPost('/app/telemetry/preference', {
-        enabled: root.querySelector('#setting-telemetry-enabled').checked,
-      });
       const res = await apiPost('/app/config', payload);
       if (res.ok) {
         feedback.style.opacity = '1';

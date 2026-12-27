@@ -2,11 +2,14 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 from __future__ import annotations
 
+import pytest
 from sqlalchemy import text
 
 from core.auth.passwords import SCRYPT_SCHEME, hash_password
 from core.auth.permissions import OWNER_ROLE_KEY
 from core.auth.store import get_auth_state, normalize_username
+
+pytestmark = pytest.mark.integration
 
 
 AUTH_TABLES = {

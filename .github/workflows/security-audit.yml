@@ -30,20 +30,8 @@ jobs:
           python -m pip install "pip==26.2.1"
           python -m pip install "bandit==1.9.4"
 
-      - name: Bandit full report, Low+ advisory
-        continue-on-error: true
-        run: |
-          bandit -r core tgc scripts fuzz launcher.py \
-            -x "tests,build,dist,.venv,.pytest_cache,.tmp_test_deps_*,.tmp_localappdata_*,.gate-pytest-*,.artifacts" \
-            --severity-level low \
-            --confidence-level low
-
-      - name: Bandit blocking scan, Medium/High
-        run: |
-          bandit -r core tgc scripts fuzz launcher.py \
-            -x "tests,build,dist,.venv,.pytest_cache,.tmp_test_deps_*,.tmp_localappdata_*,.gate-pytest-*,.artifacts" \
-            --severity-level medium \
-            --confidence-level low
+      - name: Bandit report and Medium/High gate
+        run: python scripts/check_bandit.py
 
   dependency-audit:
     name: Dependency audit (${{ matrix.os }})

@@ -1,6 +1,10 @@
 # Copyright (C) 2025-2026 True Good Craft
 # SPDX-License-Identifier: AGPL-3.0-or-later
+import pytest
+
 from core.public_api import PUBLIC_IMPORTS_ALLOWLIST
+
+pytestmark = pytest.mark.unit
 
 
 def test_allowlist_is_minimal_and_stable() -> None:

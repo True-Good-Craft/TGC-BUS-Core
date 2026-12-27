@@ -29,6 +29,7 @@ def _ui_dimension_for_unit(unit: str) -> str:
     return str(json.loads(result.stdout))
 
 
+@pytest.mark.integration
 @pytest.mark.parametrize(
     ("unit", "dimension"),
     [
@@ -54,6 +55,7 @@ def test_ui_unit_helper_maps_units_to_backend_dimensions(unit: str, dimension: s
     assert _ui_dimension_for_unit(unit) == dimension
 
 
+@pytest.mark.api
 @pytest.mark.parametrize("uom", ["mg", "g", "kg"])
 def test_create_item_accepts_weight_uoms(bus_client: dict[str, Any], uom: str):
     response = bus_client["client"].post(
@@ -67,6 +69,7 @@ def test_create_item_accepts_weight_uoms(bus_client: dict[str, Any], uom: str):
     assert body["uom"] == uom
 
 
+@pytest.mark.integration
 def test_filament_stock_in_grams_stores_mg_base_units(bus_client: dict[str, Any]):
     client = bus_client["client"]
     engine = bus_client["engine"]
@@ -96,6 +99,7 @@ def test_filament_stock_in_grams_stores_mg_base_units(bus_client: dict[str, Any]
         assert int(batch.qty_remaining) == 1_000_000
 
 
+@pytest.mark.api
 def test_create_item_rejects_invalid_dimension(bus_client: dict[str, Any]):
     response = bus_client["client"].post(
         "/app/items",
@@ -108,6 +112,7 @@ def test_create_item_rejects_invalid_dimension(bus_client: dict[str, Any]):
     }
 
 
+@pytest.mark.integration
 def test_add_item_ui_payload_shape_for_grams_with_opening_batch(bus_client: dict[str, Any]):
     client = bus_client["client"]
     engine = bus_client["engine"]

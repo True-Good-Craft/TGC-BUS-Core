@@ -6,6 +6,8 @@ from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 import pytest
 
+pytestmark = pytest.mark.integration
+
 
 def test_fresh_database_bootstrap_creates_invoice_sequence(bus_client):
     engine_module = bus_client["engine"]

@@ -9,8 +9,6 @@ import pytest
 
 from tests.conftest import reset_bus_modules
 
-pytestmark = pytest.mark.integration
-
 
 def _load_modules(monkeypatch, local_app_data: Path, db_path: Path):
     monkeypatch.setenv("LOCALAPPDATA", str(local_app_data))
@@ -38,6 +36,7 @@ def modules(tmp_path, monkeypatch):
     return _load_modules(monkeypatch, tmp_path / "lad", tmp_path / "lad" / "app" / "app.db")
 
 
+@pytest.mark.smoke
 def test_export_preview_commit_restores_and_archives(modules):
     export_module, _ = modules
     app_db = export_module.APP_DB
@@ -88,6 +87,7 @@ def test_export_preview_commit_restores_and_archives(modules):
         assert fresh.read_text(encoding="utf-8") == ""
 
 
+@pytest.mark.integration
 def test_export_preview_commit_handles_uri_reserved_appdata_path(tmp_path, monkeypatch):
     export_module, _ = _load_modules(
         monkeypatch,

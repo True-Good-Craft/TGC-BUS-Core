@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 
+import pytest
 from sqlalchemy import text
+
+pytestmark = pytest.mark.integration
 
 
 def test_item_archive_schema_default_and_column(bus_client):

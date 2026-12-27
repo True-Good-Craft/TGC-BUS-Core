@@ -3,6 +3,10 @@
 from pathlib import Path
 import sys
 
+import pytest
+
+pytestmark = pytest.mark.unit
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from core.services.conn_broker import ClientHandle, ConnectionBroker

@@ -1,3 +1,11 @@
+> **Historical Archive — Non-Authoritative**
+>
+> - **Status:** Historical research and phased design plan (partially implemented in Phases 1–2 and v1.3.0/v1.4.0 Invoice Truth; Phases 3–6 and direct `/payments`, `/manufacture`, and `/deliver` job endpoints remain unimplemented or superseded proposals — non-authoritative). Do not use as active guidance or read during routine orientation.
+> - **Original location:** `docs/plans/JOB_TRACKING_RESEARCH_AND_IMPLEMENTATION_PLAN.md`
+> - **Current authoritative replacement:** [`SOT.md`](../../SOT.md) (§1, §6, §7, §9), [`API_CONTRACT.md`](../../API_CONTRACT.md) (§2 `Jobs`, `Invoices`), [`01_SYSTEM_MAP.md`](../../01_SYSTEM_MAP.md), [`02_API_AND_UI_CONTRACT_MAP.md`](../../02_API_AND_UI_CONTRACT_MAP.md), [`03_DATA_CONFIG_AND_STATE_MODEL.md`](../../03_DATA_CONFIG_AND_STATE_MODEL.md), and [`04_SECURITY_TRUST_AND_OPERATIONS.md`](../../04_SECURITY_TRUST_AND_OPERATIONS.md)
+
+---
+
 # BUS Core Job Tracking Research and Implementation Plan
 
 ## 1. Executive Recommendation

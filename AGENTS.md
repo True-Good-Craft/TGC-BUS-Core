@@ -20,13 +20,29 @@ If these sources disagree, stop at the conflict. Report the exact files, impleme
 
 ## 2. Required read order
 
-Before BUS Core work:
+1. Read this file in full. Check the latest entry at the top of [Unreleased](CHANGELOG.md#unreleased) and the [repository governance rules](SOT.md#repository-governance-and-operations-authority). Before editing, also read the version fields and authority rules in SOT §3.
+2. Use the table below to select the relevant [SOT](SOT.md) sections. Combine rows for work spanning multiple areas. Read the applicable subsections, including their constraints and known discrepancies. Search for the affected domain, route or symbol across the active SOT and changelog to catch rules and decisions outside those sections.
+3. Apply the full-read requirements below, then consult the relevant sections of the listed references. Inspect only the code and tests needed to verify the task. Reading instructions never grant execution or access approval.
 
-1. Read this file.
-2. Read `SOT.md` and the current `CHANGELOG.md` entry.
-3. For analytics, update checks, Lighthouse, or incident diagnosis, read `OPERATIONS.md` in full.
-4. Read the relevant contract/map document.
-5. Inspect the smallest necessary code and tests.
+| Task | SOT sections | Supporting references |
+| --- | --- | --- |
+| Prose, navigation or formatting | Section governing the affected claim, if any | Edited passage, targets and directly dependent references |
+| Startup, launcher, deployment or runtime layout | §§1–2 | [System map](01_SYSTEM_MAP.md) |
+| Storage, config, migrations or onboarding | §§2, 6, 9–10 | [State map](03_DATA_CONFIG_AND_STATE_MODEL.md) |
+| Inventory, units, pricing, FIFO, recipes or manufacturing | §§1, 4–8, 12 | [State map](03_DATA_CONFIG_AND_STATE_MODEL.md) and affected service |
+| Jobs, invoices or finance | §§1, 4–7, 9, 12 | [State map](03_DATA_CONFIG_AND_STATE_MODEL.md) and transaction owner |
+| HTTP, payloads or compatibility | §§7, 10 and affected domain | [Route index](02_API_AND_UI_CONTRACT_MAP.md) and [endpoint contract](API_CONTRACT.md) |
+| UI, theme or navigation | §§1, 7, 13 and affected domain | [Screen map](02_API_AND_UI_CONTRACT_MAP.md#frontend-route-screen-and-consumer-map) |
+| Authentication, permissions, secrets, filesystem boundaries or restore | §§3, 6–7, 10 | [Enforcement map](04_SECURITY_TRUST_AND_OPERATIONS.md) and affected state |
+| Telemetry, analytics, update checks, Lighthouse or incident diagnosis | §§9–10 | [Operations](OPERATIONS.md) and affected service |
+| Versioning, build, signing, staging or publication | §§2–3, 9–10 | [Release flow](05_RELEASE_UPDATE_AND_DEPLOYMENT_FLOW.md) |
+| Verification or test changes | §§3, 11 and affected domain | [Testing policy](docs/TESTING_POLICY.md) for selection within approved scope |
+
+**Full reads.** Read `OPERATIONS.md` in full for analytics, update checks, Lighthouse or incident diagnosis. Before an approved Windows build, read the full release map and follow §3 below. Read the full active SOT for repository-wide authority reviews or when the affected boundaries cannot be determined. Keep any stricter task-specific procedure in force.
+
+If scope expands, revisit the table before proceeding. Follow dependent rules across sections, especially mutation ownership (§6), authorization (§10) and invariants (§12). Stop at conflicts under §1 above.
+
+Archived records under `docs/history/` (including `docs/history/SOT-DELTAS.md`) are non-authoritative historical provenance. Do not read them during routine orientation; consult them only when investigating commit/branch provenance, historical contract evolution, or the origin of a legacy compatibility rule.
 
 Do not rediscover known access paths by probing every surface. Follow the checked-in procedure and report stale procedure text as drift.
 
@@ -90,6 +106,8 @@ For every meaningful repository change:
 - bump `INTERNAL_VERSION` in `core/version.py`;
 - keep affected operator and contract documents synchronized;
 - keep public `VERSION` unchanged unless the owner explicitly approves a release-version change.
+
+The one exception to the changelog and internal-revision items above is the pin-only update defined in SOT §3. SOT §3 alone decides what qualifies. Every other requirement still applies.
 
 Code behavior changes must include code, tests, SOT, changelog, internal version, and affected contracts in one coherent bundle. Documentation must describe implemented reality, not future behavior.
 

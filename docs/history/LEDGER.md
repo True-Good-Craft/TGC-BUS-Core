@@ -1,3 +1,11 @@
+> **Historical Archive — Non-Authoritative**
+>
+> - **Status:** Historical development record (superseded; non-authoritative). Do not use as active guidance or read during routine orientation.
+> - **Original location:** `docs/LEDGER.md`
+> - **Current authoritative replacement:** [`SOT.md`](../../SOT.md) (§1, §2, §4–§7), [`03_DATA_CONFIG_AND_STATE_MODEL.md`](../../03_DATA_CONFIG_AND_STATE_MODEL.md), and [`docs/windows-runbook.md`](../windows-runbook.md)
+
+---
+
 # BUS Core – Ledger & Batches (Backend)
 
 ## One-time

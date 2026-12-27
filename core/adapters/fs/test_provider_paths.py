@@ -17,7 +17,11 @@
 # You should have received a copy of the GNU Affero General Public License
 # along with TGC BUS Core.  If not, see <https://www.gnu.org/licenses/>.
 
+import pytest
+
 from core.adapters.fs.provider import _is_under_root
+
+pytestmark = pytest.mark.unit
 
 
 def test_is_under_root_same_drive():

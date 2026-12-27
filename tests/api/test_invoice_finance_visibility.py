@@ -3,6 +3,10 @@
 
 from __future__ import annotations
 
+import pytest
+
+pytestmark = pytest.mark.integration
+
 
 def _create_contact(bus_client, name: str = "Finance Invoice Contact") -> int:
     models = bus_client["models"]

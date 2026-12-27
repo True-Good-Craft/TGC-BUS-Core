@@ -5,7 +5,11 @@ import re
 import tomllib
 from pathlib import Path
 
+import pytest
+
 from core.version import INTERNAL_VERSION, VERSION
+
+pytestmark = pytest.mark.unit
 
 REPO_ROOT = Path(__file__).parent.parent
 UI_JS_DIR = REPO_ROOT / "core" / "ui" / "js"

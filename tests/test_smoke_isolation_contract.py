@@ -4,6 +4,10 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
+
+pytestmark = pytest.mark.unit
+
 
 def test_smoke_isolation_wrapper_contract() -> None:
     path = Path("scripts/smoke_isolated.ps1")

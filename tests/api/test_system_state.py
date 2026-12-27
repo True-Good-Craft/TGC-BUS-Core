@@ -3,9 +3,11 @@
 
 from __future__ import annotations
 
+import pytest
 from sqlalchemy.orm import Session
 
 
+@pytest.mark.api
 def test_system_state_is_first_run_on_empty_db(bus_client):
     client = bus_client["client"]
 
@@ -29,6 +31,7 @@ def test_system_state_is_first_run_on_empty_db(bus_client):
     }
 
 
+@pytest.mark.api
 def test_system_state_not_first_run_after_item_created(bus_client):
     client = bus_client["client"]
     models = bus_client["models"]
@@ -49,6 +52,7 @@ def test_system_state_not_first_run_after_item_created(bus_client):
     assert "items" in payload["basis"]
 
 
+@pytest.mark.api
 def test_system_state_vendor_basis_and_order(bus_client):
     client = bus_client["client"]
     models = bus_client["models"]
@@ -77,6 +81,7 @@ def test_system_state_vendor_basis_and_order(bus_client):
     ]
 
 
+@pytest.mark.api
 def test_system_state_db_failure_returns_stable_500(bus_client, monkeypatch):
     client = bus_client["client"]
 
@@ -95,6 +100,7 @@ def test_system_state_db_failure_returns_stable_500(bus_client, monkeypatch):
     }
 
 
+@pytest.mark.api
 def test_system_state_build_metadata_fields_are_strings(bus_client):
     client = bus_client["client"]
 
@@ -108,6 +114,7 @@ def test_system_state_build_metadata_fields_are_strings(bus_client):
     assert isinstance(payload["build"].get("schema_version"), str)
 
 
+@pytest.mark.api
 def test_system_state_status_ready_when_schema_version_is_not_baseline(bus_client, monkeypatch):
     client = bus_client["client"]
     models = bus_client["models"]
@@ -149,6 +156,7 @@ def test_system_state_status_ready_when_schema_version_is_not_baseline(bus_clien
     assert payload["status"] == "ready"
 
 
+@pytest.mark.integration
 def test_start_fresh_endpoint_response_shape(bus_client):
     client = bus_client["client"]
 

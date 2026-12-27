@@ -46,8 +46,14 @@ def test_staged_package_contains_current_document_authorities_only(tmp_path: Pat
     shipped_truth = "\n".join((privacy, eula, sot))
 
     assert "sends nothing until that disclosure is acknowledged with telemetry enabled" in privacy
-    assert "Turning telemetry off clears the unsent queue" in privacy
-    assert "Worker 1.27.0 are deployed and production-verified" in privacy
+    assert "Turning telemetry off blocks new events and new delivery batches" in privacy
+    assert "Clearing pending and failed events is best effort" in privacy
+    assert "An active delivery batch may continue" in privacy
+    assert "Cumulative counters and milestone history remain" in privacy
+    assert "Turning telemetry off clears the unsent queue" not in privacy
+    for event in ("restore_attempted", "restore_completed", "import_completed", "import_failed"):
+        assert event in privacy
+    assert "Worker 1.27.0 were the production-verified baseline" in privacy
     assert "does not silently overwrite the running installation" in eula
     assert "launch an unverified artifact" in eula
     assert 'Absolute "no telemetry" claims are retired' in sot

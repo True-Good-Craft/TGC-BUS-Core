@@ -38,6 +38,7 @@ def make_request(
 
 
 
+@pytest.mark.unit
 def test_tgc_security_wrapper_delegates_to_canonical_validator(monkeypatch: pytest.MonkeyPatch) -> None:
     http = _current_http()
     calls: list[Request] = []
@@ -56,6 +57,7 @@ def test_tgc_security_wrapper_delegates_to_canonical_validator(monkeypatch: pyte
 
 
 
+@pytest.mark.unit
 def test_validate_session_token_prefers_runtime_token_over_stale_mirror(monkeypatch: pytest.MonkeyPatch) -> None:
     http = _current_http()
     runtime_token = "runtime-token"
@@ -74,6 +76,7 @@ def test_validate_session_token_prefers_runtime_token_over_stale_mirror(monkeypa
 
 
 
+@pytest.mark.unit
 def test_extract_token_honors_configured_cookie_name(monkeypatch: pytest.MonkeyPatch) -> None:
     http = _current_http()
     monkeypatch.setattr(http.app.state.app_state.settings, "session_cookie_name", "custom_session")
@@ -86,6 +89,7 @@ def test_extract_token_honors_configured_cookie_name(monkeypatch: pytest.MonkeyP
 
 
 
+@pytest.mark.api
 def test_auth_authority_routes_share_same_session_contract(bus_client) -> None:
     client = bus_client["client"]
     api_http = bus_client["api_http"]
@@ -105,6 +109,7 @@ def test_auth_authority_routes_share_same_session_contract(bus_client) -> None:
 
 
 
+@pytest.mark.unit
 def test_auth_authority_drift_guards_cover_code_and_docs() -> None:
     repo_root = Path(__file__).resolve().parents[1]
     tgc_security_source = (repo_root / "tgc" / "security.py").read_text(encoding="utf-8")

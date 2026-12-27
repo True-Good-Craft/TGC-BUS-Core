@@ -16,6 +16,7 @@ def _legacy_rid(root: str, rel_path: str) -> str:
     return f"local:{_legacy_root_signature(root)}:{_b64e(rel_path)}"
 
 
+@pytest.mark.unit
 def test_legacy_rid_resolves(tmp_path):
     root = tmp_path / "root"
     root.mkdir()
@@ -28,6 +29,7 @@ def test_legacy_rid_resolves(tmp_path):
     assert rid_to_path(rid, [str(root)]) == os.path.normpath(str(p))
 
 
+@pytest.mark.unit
 def test_v2_rid_resolves_and_is_emitted(tmp_path):
     root = tmp_path / "root"
     root.mkdir()
@@ -40,6 +42,7 @@ def test_v2_rid_resolves_and_is_emitted(tmp_path):
     assert rid_to_path(rid, [str(root)]) == os.path.normpath(str(p))
 
 
+@pytest.mark.unit
 @pytest.mark.parametrize(
     "rid",
     [
@@ -62,6 +65,7 @@ def test_malformed_rids_fail_closed(tmp_path, rid):
         rid_to_path(rid, [str(root)])
 
 
+@pytest.mark.unit
 def test_invalid_base64_payload_rejected(tmp_path):
     root = tmp_path / "root"
     root.mkdir()
@@ -71,6 +75,7 @@ def test_invalid_base64_payload_rejected(tmp_path):
         rid_to_path(rid, [str(root)])
 
 
+@pytest.mark.unit
 def test_root_signature_mismatch_rejected(tmp_path):
     root = tmp_path / "root"
     root.mkdir()
@@ -80,6 +85,7 @@ def test_root_signature_mismatch_rejected(tmp_path):
         rid_to_path(rid, [str(root)])
 
 
+@pytest.mark.unit
 def test_traversal_payload_rejected(tmp_path):
     root = tmp_path / "root"
     root.mkdir()
@@ -89,6 +95,7 @@ def test_traversal_payload_rejected(tmp_path):
         rid_to_path(rid, [str(root)])
 
 
+@pytest.mark.integration
 def test_reader_resolve_paths_mixed_old_new_and_bad(tmp_path, monkeypatch: pytest.MonkeyPatch):
     root = tmp_path / "root"
     root.mkdir()
@@ -108,6 +115,7 @@ def test_reader_resolve_paths_mixed_old_new_and_bad(tmp_path, monkeypatch: pytes
     assert out[rid_bad] is None
 
 
+@pytest.mark.integration
 def test_commit_mixed_legacy_src_and_v2_parent_succeeds(tmp_path, monkeypatch: pytest.MonkeyPatch):
     src_root = tmp_path / "src-root"
     dst_root = tmp_path / "dst-root"
@@ -148,6 +156,7 @@ def test_commit_mixed_legacy_src_and_v2_parent_succeeds(tmp_path, monkeypatch: p
     assert not src.exists()
 
 
+@pytest.mark.integration
 def test_commit_fails_closed_when_rid_present_but_invalid(tmp_path, monkeypatch: pytest.MonkeyPatch):
     src_root = tmp_path / "src-root"
     dst_root = tmp_path / "dst-root"

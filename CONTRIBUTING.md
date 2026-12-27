@@ -2,9 +2,9 @@
 
 ## Governance first
 
-1. Read `AGENTS.md`.
-2. Read `SOT.md` and the current `CHANGELOG.md` entry.
-3. Read `OPERATIONS.md` before analytics, update, or runtime diagnosis.
+1. Read [AGENTS.md](AGENTS.md) in full and check the latest [Unreleased entry](CHANGELOG.md#unreleased).
+2. Use the [reading policy](AGENTS.md#2-required-read-order) to select [SOT](SOT.md) sections, maps and contracts. Combine rows when the change crosses domains.
+3. Read [Operations](OPERATIONS.md) in full before analytics, update checks, Lighthouse or incident diagnosis. Follow the build prerequisites in AGENTS before any approved Windows build.
 4. Verify the exact branch, commit, and worktree state; preserve unrelated owner changes.
 5. Classify the work as a conformance fix, an approved behavior change, or a future proposal.
 

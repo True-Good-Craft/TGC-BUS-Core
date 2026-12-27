@@ -11,6 +11,8 @@ import urllib.parse
 from pathlib import Path
 from unittest.mock import patch
 
+import pytest
+
 from core.telemetry.client import (
     ALLOWED_EVENT_NAMES,
     MAX_ATTEMPTS,
@@ -21,6 +23,8 @@ from core.telemetry.client import (
 )
 from core.config.manager import Config
 from core.version import VERSION
+
+pytestmark = pytest.mark.unit
 
 
 class TelemetryClientTests(unittest.TestCase):
@@ -108,7 +112,12 @@ class TelemetryClientTests(unittest.TestCase):
         self.assertIn("Don't share", disclosure)
         self.assertIn("It does not send customers", disclosure)
         self.assertIn("setting-telemetry-enabled", settings)
-        self.assertIn("Turning this off clears the unsent queue", settings)
+        self.assertIn("Clearing pending and failed events is best effort", settings)
+        for surface in (settings, disclosure):
+            self.assertIn("settings.manage", surface)
+            self.assertIn("restore attempts", surface)
+            self.assertIn("import successes or failures", surface)
+        self.assertNotIn("/telemetry/preference", settings.split("btnSave.onclick", 1)[1])
         preference_route = (repo / "core" / "api" / "routes" / "telemetry.py").read_text(encoding="utf-8")
         self.assertIn('/telemetry/preference', preference_route)
         self.assertIn("independent of the business write gate", preference_route)
@@ -138,6 +147,27 @@ class TelemetryClientTests(unittest.TestCase):
         self.assertEqual(payload["context"]["app_version"], VERSION)
         self.assertEqual(payload["context"]["release_channel"], "partner-3dque")
         self.assertIn(payload["event_name"], ALLOWED_EVENT_NAMES)
+
+    def test_restore_import_outcomes_can_repeat(self):
+        client, sent = self.make_client()
+        for name in ("restore_attempted", "restore_completed", "import_completed", "import_failed"):
+            for _ in range(2):
+                self.assertTrue(client.emit(name, deduplicate=False))
+        client.flush()
+        self.assertEqual(len(sent), 8)
+        self.assertEqual(len({payload["event_id"] for payload in sent}), 8)
+
+    def test_cleanup_failure_does_not_allow_a_new_flush(self):
+        enabled = True
+        client, sent = self.make_client(enabled_getter=lambda: enabled)
+        self.assertTrue(client.emit("restore_attempted", deduplicate=False))
+        enabled = False
+        with patch.dict(client.clear_queue.__globals__, _write_json=unittest.mock.Mock(side_effect=OSError)):
+            client.clear_queue()
+        self.assertTrue(json.loads(client.queue_path.read_text(encoding="utf-8")))
+        self.assertEqual(client.flush(), 0)
+        self.assertFalse(client.emit("import_failed", deduplicate=False))
+        self.assertEqual(sent, [])
 
     def test_first_use_milestones_deduplicate_locally(self):
         client, _ = self.make_client()

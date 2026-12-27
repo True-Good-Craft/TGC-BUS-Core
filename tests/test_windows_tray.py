@@ -9,6 +9,8 @@ import pytest
 
 from core.runtime import windows_tray as tray
 
+pytestmark = pytest.mark.unit
+
 ROOT = Path(__file__).resolve().parents[1]
 ICON = ROOT / "core/ui/Logo.ico"
 windows = pytest.mark.skipif(sys.platform != "win32", reason="Win32 notification area")
