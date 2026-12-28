@@ -39,6 +39,17 @@ def test_spec_explicitly_defines_onefile_release_mode() -> None:
 
 
 @pytest.mark.unit
+def test_spec_leaves_test_tooling_out_of_the_executable() -> None:
+    block = re.search(r"excludes=\[(.*?)\]", _read("BUS-Core.spec"), re.DOTALL).group(1)
+    excluded = set(re.findall(r'"([^"]+)"', re.sub(r"#.*", "", block)))
+
+    assert excluded == {"PIL", "pystray", "pytest", "_pytest", "pygments"}
+    imports = re.compile(r"^\s*(?:from|import)\s+(?:pytest|_pytest|pygments)\b", re.MULTILINE)
+    shipped = [REPO_ROOT / "launcher.py", *(REPO_ROOT / "core").rglob("*.py"), *(REPO_ROOT / "tgc").rglob("*.py")]
+    assert not [path.name for path in shipped if imports.search(path.read_text(encoding="utf-8-sig"))]
+
+
+@pytest.mark.unit
 def test_build_toolchain_is_pinned_and_includes_runtime_requirements() -> None:
     requirements = _read("requirements-build.txt")
     windows_lock = _read("requirements-windows.lock.txt")

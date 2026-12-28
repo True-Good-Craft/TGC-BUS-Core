@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Echo C2 executable size trial (1.4.4.58)
+- Excluded `pytest`, `_pytest` and `pygments` from the Windows executable. The release environment installs them for the test run, and only optional imports in `httpx` and `anyio` reached them.
+- The application started on a disposable database and ran an update check through a fake transport with the three made unimportable. No build has run, so the size change, the packed module list and a packaged start are not yet confirmed. Public version 1.4.4 is unchanged. Internal revision advanced from `1.4.4.57` to `1.4.4.58`.
+
 ### Echo C2 notice texts and early check (1.4.4.57)
 - Added the upstream licence and notice texts for the code that ships without package metadata: the runtime's OpenSSL, SQLite, Expat, zlib, libmpdec and XZ, OpenSSL 4.0.1 and the Rust crates and standard library inside `cryptography` and `pydantic-core`. They are under `scripts/notice_sources/`, byte for byte, with hashes and origins.
 - The source preflight and plan mode now check those inputs without a build. Unconfirmed evidence is listed, not hidden. The check of the finished build is unchanged and no build has run yet. Public version 1.4.4 is unchanged. Internal revision advanced from `1.4.4.56` to `1.4.4.57`.
