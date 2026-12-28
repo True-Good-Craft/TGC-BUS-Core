@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+### Foxtrot F04 recipe editor data preservation (1.4.4.68)
+- Opening `#/recipes/<id>` directly now loads the full recipe. It had shown no components, so adding one and saving replaced all the stored ones.
+- Saved notes now show in the editor. Typing had replaced them unseen. You can now clear a note.
+- While a recipe is loading, or after loading fails, there is nothing to save. A late reply no longer replaces the recipe you have since opened, and a second save after "Saved" no longer sends the old values.
+- An unchanged save keeps the stored name, note and component order values. Archived items a recipe already uses are shown, and `mc` quantities display exactly.
+- The list API, stored data and the schema are unchanged. Public version 1.4.4 is unchanged. Internal revision advanced from `1.4.4.67` to `1.4.4.68`.
+
 ### Foxtrot F03 invoice line units (1.4.4.67)
 - The invoice line editor now offers mg, mm2, m3, cm3 and mm3. Editing a job-derived line in one of these units had opened with no unit, and Save was refused. An unchanged save keeps the quantity, unit, price and totals.
 - A copied line that has one of these units but no quantity is no longer saved with its unit silently removed. Save is now refused until you clear the unit or enter a quantity, as it already was for units such as g and ea.

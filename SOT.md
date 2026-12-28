@@ -212,7 +212,7 @@ These follow `VERSION` and are not a second authority:
 * Serialized quantities use plain decimal notation, never exponent form. `from_base_qty` pads to two decimal places only where that changes no value, so values that were already exact keep their format; a surface may strip trailing zeros.
 * This does not change write-side `ROUND_HALF_UP` (Normalization Authority above) or money rounding (Section 5).
 * Records saved from rounded reads before internal revision `1.4.4.65` are not corrected automatically. Assessing or repairing them needs separate owner approval.
-* **Known limit (current implementation):** some screen formatters in `inventory.js`, `manufacturing.js` and `finance.js` still shorten a displayed quantity (generally to three decimals). They are display only and MUST NOT feed a write. `lib/item-display.js` reads an on-hand value as a floating-point number for the Inventory and Manufacturing tables, so a very small quantity shows in exponent form (for example `1e-9`) and a very long one loses digits there. Separately, the recipe editor in `recipes.js` converts `mc` items to `ea` with floating-point arithmetic before saving; ordinary values still round to the same stored integer, but this is not an exact conversion.
+* **Known limit (current implementation):** some screen formatters in `inventory.js`, `manufacturing.js` and `finance.js` still shorten a displayed quantity (generally to three decimals). They are display only and MUST NOT feed a write. `lib/item-display.js` reads an on-hand value as a floating-point number for the Inventory and Manufacturing tables, so a very small quantity shows in exponent form (for example `1e-9`) and a very long one loses digits there. The recipe editor in `recipes.js` converts `mc` items to `ea` exactly, on the digits.
 
 ### UI Drift Prevention
 
@@ -312,6 +312,7 @@ These follow `VERSION` and are not a second authority:
 ### Definitions
 
 * **Recipes:** Definitions for production (Canonical term: "Recipes," not "Blueprints").
+* **Recipe editor (`core/ui/js/cards/recipes.js`):** A saved recipe, whether opened from the list or by `#/recipes/{id}`, MUST be loaded from `GET /app/recipes/{rid}` before the editor shows it. No saveable form exists while that load is pending or after it fails, and a late response MUST NOT replace what the user has since selected. An untouched name or note is not rewritten on save. An emptied note is sent as `""`, which clears it. Archived items that the recipe already uses are shown and are not offered elsewhere.
 
 ### Shortage Contract (Deterministic)
 
