@@ -75,7 +75,7 @@ class RecipeUpdate(BaseModel):
     uom: str | None = None
     archived: bool | None = None
     notes: str | None = None
-    items: list[RecipeItemIn] = []
+    items: list[RecipeItemIn] | None = None  # None keeps the stored components; [] clears them
 
 
 def _to_decimal_string(value) -> str:
@@ -280,22 +280,29 @@ async def update_recipe(
     if not output_item:
         raise HTTPException(404, "output item not found")
 
-    quantity_decimal = payload.quantity_decimal if payload.quantity_decimal is not None else _to_decimal_string(
-        from_base(int(recipe.output_qty or 0), _resolve_uom_for_item(output_item), output_item.dimension)
-    )
-    output_uom = payload.uom if payload.uom is not None else _resolve_uom_for_item(output_item)
-    recipe.output_qty = normalize_quantity_to_base_int(
-        quantity_decimal=quantity_decimal,
-        uom=output_uom,
-        dimension=output_item.dimension,
-    )
+    if payload.quantity_decimal is not None:
+        try:
+            output_qty_base = normalize_quantity_to_base_int(
+                quantity_decimal=payload.quantity_decimal,
+                uom=payload.uom if payload.uom is not None else _resolve_uom_for_item(output_item),
+                dimension=output_item.dimension,
+            )
+        except (ArithmeticError, ValueError) as exc:
+            detail = "invalid_uom" if str(exc) == "unsupported_uom" else "invalid_quantity"
+            raise HTTPException(status_code=400, detail=detail) from exc
+        if output_qty_base <= 0:
+            raise HTTPException(status_code=400, detail="quantity_decimal must be > 0")
+        recipe.output_qty = output_qty_base
+    elif payload.uom is not None:
+        raise HTTPException(status_code=400, detail="quantity_decimal is required when uom is supplied")
 
     if payload.archived is not None:
         recipe.archived = bool(payload.archived)
     if payload.notes is not None:
         recipe.notes = payload.notes
 
-    db.query(RecipeItem).filter(RecipeItem.recipe_id == rid).delete()
+    if payload.items is not None:
+        db.query(RecipeItem).filter(RecipeItem.recipe_id == rid).delete()
     for idx, it in enumerate(payload.items or []):
         item = db.get(Item, it.item_id)
         if not item:

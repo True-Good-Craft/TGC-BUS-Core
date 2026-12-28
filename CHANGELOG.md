@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+### Foxtrot F04 recipe update semantics (1.4.4.69)
+- **API compatibility change:** `PUT /app/recipes/{rid}` without `items` (or with `null`) now keeps the components. It had deleted them all, including on a rename or archive. To remove every component, send `"items": []`. A supplied list still replaces them.
+- `PUT` now refuses `uom` without `quantity_decimal` (2 kg had become 2 g) and an output of zero or less, including a tiny value such as `0.0004` ea that stores as zero. An unreadable quantity or a unit of the wrong dimension is now `400` instead of `500`. A refused request changes nothing.
+- `POST`, stored records and the schema are unchanged, and no record is repaired. Public version 1.4.4 is unchanged. Internal revision advanced from `1.4.4.68` to `1.4.4.69`.
+
 ### Foxtrot F04 recipe editor data preservation (1.4.4.68)
 - Opening `#/recipes/<id>` directly now loads the full recipe. It had shown no components, so adding one and saving replaced all the stored ones.
 - Saved notes now show in the editor. Typing had replaced them unseen. You can now clear a note.
