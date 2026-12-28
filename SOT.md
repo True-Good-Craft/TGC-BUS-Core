@@ -148,6 +148,7 @@ These follow `VERSION` and are not a second authority:
   * A shipped package that the build lock does not pin keeps its notices and is reported; it does not stop the build.
   * ZIP verification MUST reject notices that are missing, altered or unlisted, incomplete notices in a signed bundle, and more than 256 ZIP entries, which is the most an installed updater extracts.
   * The notices travel in the ZIP, not inside the executable. A complete result is evidence about local files, not a legal conclusion.
+* **UI image assets:** Tracked PNG files under `core/ui` MUST carry no text metadata chunks (`tEXt`, `zTXt`, `iTXt`), which can hold design-tool account identifiers. Their credit is in `license/MAINTAINER_NOTICE.md`: "Images and icons in core/ui: created by True Good Craft with AI assistance."
 * Docker is a separate deployment lane. `.github/workflows/publish-image.yml` publishes GHCR `latest` and commit-SHA image tags only; it does not publish SemVer tags, sign images, generate SBOM/provenance, scan images, or define a formal Docker update policy. Default Compose networking remains host-loopback only because the local session bootstrap model is not designed for multi-user network hosting.
 
 ---

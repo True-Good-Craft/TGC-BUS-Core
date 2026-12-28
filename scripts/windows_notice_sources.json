@@ -16,7 +16,6 @@
     {"id": "upx", "name": "UPX", "tool": "upx", "supplied": []}
   ],
   "unresolved_provenance": [
-    "Images and icons under core/ui have no provenance or attribution record in the repository.",
     "Code copied into a package without its own package metadata is covered only by that package's files."
   ]
 }

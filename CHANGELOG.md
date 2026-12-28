@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Echo C2 image metadata and credit (1.4.4.56)
+- Removed the design-tool text metadata, which carried account identifiers, from seven sidebar icons. Image data, size, density and transparency are unchanged. Earlier releases and Git history still hold the old files.
+- Added the artwork credit to the maintainer notice. Public version 1.4.4 is unchanged. Internal revision advanced from `1.4.4.55` to `1.4.4.56`.
+
 ### Echo C2 Windows third-party notices (1.4.4.55)
 - A bundled Windows build now collects the licence and notice texts of what it actually packs into `license/third-party/` in the ZIP, offline and unchanged, and ZIP verification rejects missing, altered or unlisted notices and more than 256 entries.
 - A signed build now stops before signing when required notice evidence is missing or mismatched. No texts are supplied yet for some runtime and compiled libraries, so the next signed build stops until they are.
