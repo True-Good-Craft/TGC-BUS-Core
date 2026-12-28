@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+### Echo PR 575 release test fixture (1.4.4.64)
+- The disposable repository used by the release preflight and handoff tests now supplies notice texts for code inside the Python runtime as placeholders marked synthetic, for whichever interpreter runs the tests. It had copied the Windows evidence for CPython 3.11.9, so 33 tests that need a releasable source failed on Linux, which runs 3.12.
+- New tests check that missing and mismatched inputs are still refused, and that the tracked evidence is still refused for another interpreter.
+- Tests and documentation only. The notice collector, preflight, build and gate scripts, tracked notice evidence, dependency locks, signing rules and CI are unchanged. Public version 1.4.4 is unchanged. Internal revision advanced from `1.4.4.63` to `1.4.4.64`.
+
 ### Echo E08 repository governance (1.4.4.63)
 - Established branch, worktree and pull request lifecycle rules with separate publication approval.
 - Documented when complete CI results on the reviewed revision satisfy full-suite verification for documentation and CI wiring.
