@@ -86,8 +86,6 @@ def test_restore_commit_response_suppresses_dev_debug_info(bus_client, monkeypat
     api_http = bus_client["api_http"]
 
     monkeypatch.setattr(api_http, "_import_commit", lambda *args, **kwargs: {"ok": False, "error": "commit_failed", "info": r"RuntimeError:C:\secret\app.db"})
-    monkeypatch.setattr(api_http, "stop_indexer", lambda timeout=10.0: None)
-    monkeypatch.setattr(api_http, "start_indexer", lambda: None)
 
     response = client.post("/app/db/import/commit", json={"path": "backup.db.gcm", "password": "pw"})
 
@@ -147,8 +145,6 @@ def test_import_commit_success_response_suppresses_debug_fields(bus_client, monk
             "path": "/home/user/.ssh/id_rsa",
         },
     )
-    monkeypatch.setattr(api_http, "stop_indexer", lambda timeout=10.0: None)
-    monkeypatch.setattr(api_http, "start_indexer", lambda: None)
 
     response = client.post("/app/db/import/commit", json={"path": "backup.db.gcm", "password": "pw"})
 

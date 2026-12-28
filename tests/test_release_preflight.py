@@ -2,7 +2,9 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Source preflight against disposable Git repositories.
 
-Every fixture is a copy of the files the checks read, committed under ``tmp_path``.
+Every fixture is a copy of the files the checks read, committed under ``tmp_path``,
+except that notice texts for code inside the Python runtime are synthetic placeholders
+for the interpreter running the tests.
 Wrapper cases run copies of the build scripts with a stand-in interpreter that
 passes only the preflight to real Python. Nothing is built, installed or fetched.
 """
@@ -11,6 +13,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import platform
 import shutil
 import subprocess
 import sys
@@ -46,6 +49,12 @@ COPIED = (
     "scripts/validate_version_governance.py",
     "scripts/sync_version.py",
     "scripts/refresh_locks.py",
+    "scripts/collect_windows_notices.py",
+    "scripts/windows_notice_sources.json",
+    *sorted(
+        path.relative_to(REPO_ROOT).as_posix()
+        for path in (REPO_ROOT / "scripts" / "notice_sources").rglob("*") if path.is_file()
+    ),
     *sorted(path.name for path in REPO_ROOT.glob("requirements*.txt")),
 )
 UNRELEASED = "# Changelog\n\n## [Unreleased]\n\n"
@@ -54,6 +63,56 @@ RELEASED = f"## [{VERSION}] - 2027-01-01\n- Release entry.\n"
 
 def _version_py(revision: int) -> str:
     return f'VERSION = "{VERSION}"\nINTERNAL_VERSION = "{VERSION}.{revision}"\n'
+
+
+SYNTHETIC_ORIGIN = "synthetic test fixture, not upstream evidence"
+
+
+def _notice_sources(root: Path) -> dict:
+    return json.loads((root / "scripts" / "windows_notice_sources.json").read_text(encoding="utf-8"))
+
+
+def _write_notice_sources(root: Path, sources: dict) -> None:
+    (root / "scripts" / "windows_notice_sources.json").write_bytes(
+        (json.dumps(sources, indent=2) + "\n").encode("utf-8")
+    )
+
+
+def _runtime_rules(sources: dict) -> list[dict]:
+    """Rules whose supplied texts must name the version of the interpreter."""
+    return [rule for rule in sources["components"]
+            if (rule.get("files") or rule.get("tool")) and not rule.get("cpython_marker")]
+
+
+def _synthetic_runtime_notices(root: Path, python_version: str) -> None:
+    """Give a disposable repository runtime notice inputs for one interpreter version.
+
+    The tracked texts for code inside the Python runtime were supplied for the Windows
+    build interpreter, and the preflight refuses them under any other. The copy gets
+    placeholders that say what they are, and loses the tracked texts, so none is
+    presented as evidence for another runtime. Texts for locked wheels follow the
+    lock, not the interpreter, and stay as tracked. UPX is included so that a host
+    with UPX installed gets the same result as one without.
+    """
+    scripts = root / "scripts"
+    sources = _notice_sources(root)
+    runtime = _runtime_rules(sources)
+    wheel_paths = {item["path"] for rule in sources["components"] if rule not in runtime
+                   for item in rule.get("supplied", [])}
+    for path in {item["path"] for rule in runtime for item in rule.get("supplied", [])} - wheel_paths:
+        (scripts / path).unlink()
+    for rule in runtime:
+        relative = f"notice_sources/{rule['id']}/SYNTHETIC-TEST-FIXTURE.txt"
+        data = (f"SYNTHETIC TEST FIXTURE. Not a licence or notice text.\n"
+                f"component: {rule['id']}\ninterpreter: {python_version}\n").encode("utf-8")
+        (scripts / relative).parent.mkdir(parents=True, exist_ok=True)
+        (scripts / relative).write_bytes(data)
+        rule["supplied"] = [{
+            "path": relative, "label": f"{rule['id']}__SYNTHETIC-TEST-FIXTURE.txt",
+            "sha256": hashlib.sha256(data).hexdigest(), "for_version": python_version,
+            "origin": SYNTHETIC_ORIGIN,
+        }]
+    _write_notice_sources(root, sources)
 
 
 class Repo:
@@ -76,7 +135,7 @@ class Repo:
             PYTHONDONTWRITEBYTECODE="1",
         )
 
-    def create(self) -> "Repo":
+    def create(self, python_version: str | None = None) -> "Repo":
         self.root.mkdir()
         self.git("init", "-q")
         self.git("symbolic-ref", "HEAD", "refs/heads/main")
@@ -86,6 +145,7 @@ class Repo:
         for name in COPIED:
             (self.root / name).parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(REPO_ROOT / name, self.root / name)
+        _synthetic_runtime_notices(self.root, python_version or platform.python_version())
         self.write(".gitignore", "__pycache__/\n*.pyc\n*.log\n.env\ndist/\nbuild/\ndist-previous/\npublication/\n")
         self.write("core/version.py", _version_py(1))
         self.write("core/app.py", "VALUE = 1\n")
@@ -376,6 +436,150 @@ def test_stale_mirrors_and_locks_block_signed_builds(repo, relative, old, new, m
     code, output, _ = repo.preflight("release")
 
     assert code == 1 and message in output, output
+
+
+def _alter_a_notice_text(repo):
+    path = sorted((repo.root / "scripts" / "notice_sources" / "openssl").iterdir())[0]
+    path.write_bytes(path.read_bytes() + b"edited\n")
+    repo.commit("alter a notice text")
+
+
+def test_a_stale_notice_input_stops_a_signed_build_before_anything_else(repo):
+    _alter_a_notice_text(repo)
+
+    code, output, evidence = repo.preflight("release")
+
+    assert code == 1 and evidence is None, output
+    assert "Third-party notice inputs:" in output and "openssl: mismatched" in output
+
+
+def test_a_stale_notice_input_only_warns_an_unsigned_build(repo):
+    _alter_a_notice_text(repo)
+
+    code, output, evidence = repo.preflight("unsigned")
+
+    assert code == 0, output
+    assert any("openssl: mismatched" in warning for warning in evidence["warnings"])
+
+
+def test_unconfirmed_notice_evidence_is_reported_without_blocking(repo):
+    code, output, evidence = repo.preflight("release")
+
+    assert code == 0, output
+    assert "[WARN] Notice evidence not confirmed, xz:" in output
+    assert any("Rust standard library" in warning for warning in evidence["warnings"])
+
+
+# No real interpreter has this version, so it stands for "some other host".
+OTHER_PYTHON = "3.99.0"
+
+
+def _check_sources(repo: Repo, root: Path, python_version: str | None = None) -> tuple[int, set[str], str]:
+    """Run a tree's own source check. Returns the exit code and the mismatched rules."""
+    result = subprocess.run(
+        [sys.executable, "-B", str(root / "scripts" / "collect_windows_notices.py"), "--check-sources",
+         *(["--python-version", python_version] if python_version else [])],
+        cwd=repo.holder, env=repo.env, capture_output=True, text=True, errors="replace", timeout=90,
+    )
+    output = result.stdout + result.stderr
+    mismatched = {line.split()[1].rstrip(":") for line in output.splitlines() if ": mismatched: " in line}
+    return result.returncode, mismatched, output
+
+
+def test_synthetic_notices_follow_the_interpreter_and_leave_the_wheel_texts(tmp_path):
+    repo = Repo(tmp_path).create(python_version=OTHER_PYTHON)
+    built, tracked = _notice_sources(repo.root), _notice_sources(REPO_ROOT)
+    runtime = _runtime_rules(built)
+    interpreted = {rule["id"] for rule in runtime} - {"upx"}  # checked only where UPX is installed
+
+    code, mismatched, output = _check_sources(repo, repo.root, OTHER_PYTHON)
+    assert code == 0 and not mismatched, output
+    code, mismatched, output = _check_sources(repo, repo.root)
+    assert code == 1 and mismatched - {"upx"} == interpreted, output
+
+    assert [rule for rule in built["components"] if rule not in runtime] == [
+        rule for rule in tracked["components"] if rule not in _runtime_rules(tracked)
+    ]
+    for rule in runtime:
+        [supplied] = rule["supplied"]
+        assert supplied["origin"] == SYNTHETIC_ORIGIN
+        folder = repo.root / "scripts" / "notice_sources" / rule["id"]
+        assert [path.name for path in folder.iterdir()] == ["SYNTHETIC-TEST-FIXTURE.txt"]
+        assert (folder / "SYNTHETIC-TEST-FIXTURE.txt").read_bytes().startswith(b"SYNTHETIC TEST FIXTURE.")
+
+
+def test_the_tracked_notices_are_still_refused_for_another_interpreter(tmp_path):
+    repo = Repo(tmp_path)
+    tracked = _runtime_rules(_notice_sources(REPO_ROOT))
+    supplied = {rule["id"] for rule in tracked if rule.get("supplied")}
+    [build_python] = {item["for_version"] for rule in tracked for item in rule.get("supplied", [])}
+
+    code, mismatched, output = _check_sources(repo, REPO_ROOT, OTHER_PYTHON)
+    assert code == 1 and mismatched == supplied, output
+    _, mismatched, output = _check_sources(repo, REPO_ROOT, build_python)
+    assert not mismatched, output
+
+
+def test_a_host_with_upx_installed_gets_the_same_fixture_result(repo):
+    tools = repo.holder / "tools"
+    tools.mkdir()
+    upx = tools / ("upx.exe" if sys.platform == "win32" else "upx")
+    upx.write_bytes(b"")  # found on PATH, never run
+    upx.chmod(0o755)
+    repo.env["PATH"] = f"{tools}{os.pathsep}{repo.env['PATH']}"
+
+    code, output, _ = repo.preflight("release")
+    assert code == 0, output
+    # The tracked inputs have no UPX text, and are refused on such a host.
+    code, _, output = _check_sources(repo, REPO_ROOT)
+    assert code == 1 and "upx: missing: no notice text supplied for UPX" in output, output
+
+
+def _edit_notice(repo: Repo, identifier: str, change) -> None:
+    sources = _notice_sources(repo.root)
+    [rule] = [rule for rule in sources["components"] if rule["id"] == identifier]
+    change(rule)
+    _write_notice_sources(repo.root, sources)
+
+
+def _remove_the_text(repo):
+    (repo.root / "scripts" / "notice_sources" / "openssl" / "SYNTHETIC-TEST-FIXTURE.txt").unlink()
+
+
+def _remove_the_entry(repo):
+    _edit_notice(repo, "openssl", lambda rule: rule.pop("supplied"))
+
+
+def _name_another_version(repo):
+    _edit_notice(repo, "openssl", lambda rule: rule["supplied"][0].update(for_version=OTHER_PYTHON))
+
+
+def _remove_the_origin(repo):
+    _edit_notice(repo, "openssl", lambda rule: rule["supplied"][0].pop("origin"))
+
+
+def _key_a_wheel_text_to_the_interpreter(repo):
+    _edit_notice(repo, "cryptography-compiled",
+                 lambda rule: rule["supplied"][0].update(for_version=platform.python_version()))
+
+
+@pytest.mark.parametrize(
+    ("damage", "message"),
+    [
+        (_remove_the_text, "openssl: missing: supplied file"),
+        (_remove_the_entry, "openssl: missing: no notice text supplied"),
+        (_name_another_version, "openssl: mismatched"),
+        (_remove_the_origin, "lacks its recorded hash or origin"),
+        (_key_a_wheel_text_to_the_interpreter, "cryptography-compiled: mismatched"),
+    ],
+)
+def test_synthetic_notices_do_not_soften_the_preflight(repo, damage, message):
+    damage(repo)
+    repo.commit("damage a notice input")
+
+    code, output, evidence = repo.preflight("release")
+
+    assert code == 1 and evidence is None and message in output, output
 
 
 def test_a_missing_check_script_is_not_skipped(repo):

@@ -28,7 +28,11 @@ a = Analysis(
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],
-    excludes=["PIL", "pystray"],  # Reused build environments may retain retired packages.
+    excludes=[
+        "PIL", "pystray",  # Reused build environments may retain retired packages.
+        # Test tooling shares the release build environment. Only optional imports reach it.
+        "pytest", "_pytest", "pygments",
+    ],
     noarchive=False,
     optimize=0,
 )

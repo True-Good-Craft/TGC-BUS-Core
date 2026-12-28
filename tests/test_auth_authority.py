@@ -90,19 +90,20 @@ def test_extract_token_honors_configured_cookie_name(monkeypatch: pytest.MonkeyP
 
 
 @pytest.mark.api
-def test_auth_authority_routes_share_same_session_contract(bus_client) -> None:
+@pytest.mark.parametrize("canonical_path", ["/policy"])
+def test_auth_authority_routes_share_same_session_contract(bus_client, canonical_path) -> None:
     client = bus_client["client"]
     api_http = bus_client["api_http"]
 
     wrapper_resp = client.get("/app/system/state")
-    canonical_resp = client.get("/oauth/google/status")
+    canonical_resp = client.get(canonical_path)
 
     assert wrapper_resp.status_code == 200
     assert canonical_resp.status_code == 200
 
     with TestClient(api_http.APP, base_url="http://127.0.0.1:8765") as anon_client:
         anon_wrapper = anon_client.get("/app/system/state")
-        anon_canonical = anon_client.get("/oauth/google/status")
+        anon_canonical = anon_client.get(canonical_path)
 
     assert anon_wrapper.status_code == 401
     assert anon_canonical.status_code == 401

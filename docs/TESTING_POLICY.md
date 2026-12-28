@@ -80,16 +80,25 @@ Marker-only selection (`pytest -m ...`) remains advisory pending deterministic t
 - Keep active `.github/workflows/ci.yml` as the canonical locked Linux/Windows full-suite gate with bounded Linux fuzz coverage. The obsolete `.github/workflows/build-test.yml` remains removed.
 - Keep `.github/workflows/governance-guard.yml` active on every push/pull request because it is quick and enforces repository traceability.
 - Keep `.github/workflows/security-audit.yml` on broad push/pull-request triggers until required-check and branch-protection behavior is explicitly verified; path filtering must not strand a required check in a pending state.
+- The Linux job of `ci.yml` runs the static UI contract audit once per workflow run, before dependency installation. Findings or an incomplete audit fail the job.
 - Proportional local test selection does not weaken or bypass the active CI gates.
 - Check collection from the repository root, including tests outside `tests/`. Review skipped modules separately. Do not use marker-only selection as a compliance gate or infer release smoke coverage from filenames.
 
 ## Local test selection
 
-From the repository root, use `python scripts/select_tests.py --worktree` for staged, unstaged and untracked changes against HEAD. In a shared working tree, supply all paths for the assignment explicitly, including both sides of renames. For example, `python scripts/select_tests.py core/retention.py tests/test_retention.py` prints a JSON plan. It does not execute tests or grant access.
+From the repository root, use `python scripts/select_tests.py --worktree` for staged, unstaged and untracked changes against HEAD. In a shared working tree, supply all paths for the assignment explicitly, including both sides of renames. For example, `python scripts/select_tests.py core/runtime/windows_tray.py tests/test_windows_tray.py` prints a JSON plan. It does not execute tests or grant access.
 
 - Treat the reported level as a **floor**. A permission change in an otherwise familiar route still requires `--minimum T3`. Include every affected consumer and apply the risk rules above. Only use `--internal-bump` with an explicit path list after verifying the sole version edit is INTERNAL_VERSION.
 - The small source-to-test map covers selected local components. Unknown paths, missing test targets and critical paths default to the full suite. An empty or invalid input fails without a recommendation. Test categories are advisory.
 - Commands are argument lists. Review them and any additional screen, security, smoke or release checks before running. No local plan replaces CI.
+
+### Evidence for documentation and CI wiring
+
+Name the affected behavior and exact local checks in the assignment. Run relevant assertions and governance checks locally. For a document link, verify its target. For CI wiring, check the changed step, failure handling and actual workflow consumers. Avoid rerunning an entire validator module when only one case reads the changed input.
+
+The selector floor still applies. For a comparison limited to documentation or test/check wiring in `ci.yml` or `governance-guard.yml` and their wiring tests, both completed green Linux and Windows CI jobs may satisfy the T3 full-pytest obligation before merge. Permit only accompanying changelog and internal revision bookkeeping. Require proof that both jobs executed the full suite on the exact reviewed SHA. Record the SHA, run links, results and skips. A reviewed merge result must match the current head and base. A governance workflow edit also requires its own passing run.
+
+Do not count cancelled, partial, skipped-suite, stale or unrelated runs. Recheck after changes. No exception for changes to triggers, permissions, secrets, dependencies, locks, application code, tooling logic, publication or release controls. Keep all other T3, security and release-gate checks. Without valid CI evidence the full-suite obligation remains open. This rule does not authorize a push.
 
 ## Release threshold
 

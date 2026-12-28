@@ -317,6 +317,19 @@ class Report:
         return BLOCKED if self.blockers else UNKNOWN if self.unknowns else READY
 
 
+def notice_sources(root: Path, report: Report, *, required: bool) -> None:
+    """Show missing or stale third-party notice inputs before anything expensive."""
+    code, output = run_script(root, "collect_windows_notices.py", ("--check-sources",))
+    for line in output.splitlines():
+        if line.startswith("[NOTICES] unconfirmed: "):
+            report.problem(BLOCKED, f"Notice evidence not confirmed, {line[23:]}", required=False)
+    if code == READY:
+        report.info("Third-party notice inputs are present and match. The finished build is still checked.")
+    else:
+        details = [line for line in output.splitlines() if not line.startswith("[NOTICES] unconfirmed: ")]
+        report.problem(code, f"Third-party notice inputs: {' '.join(details)}", required=required)
+
+
 def _listing(paths: list[str]) -> str:
     shown = ", ".join(paths[:10])
     return shown if len(paths) <= 10 else f"{shown} and {len(paths) - 10} more"
@@ -394,6 +407,8 @@ def evaluate(
                 report.problem(code, f"Change trace against {ref} failed: {output}", required=required)
     elif trace_base is not None:
         report.problem(UNKNOWN, "-TraceBase cannot be verified.", required=True)
+
+    notice_sources(root, report, required=enforce)
 
     if run_checks:
         for name, script, arguments in REPOSITORY_CHECKS:

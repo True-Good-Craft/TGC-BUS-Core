@@ -2,6 +2,8 @@
 
 ## Governance first
 
+Follow the [repository lifecycle authority](SOT.md#repository-lifecycle-authority) for branches, worktrees, pull requests, tags and publication.
+
 1. Read [AGENTS.md](AGENTS.md) in full and check the latest [Unreleased entry](CHANGELOG.md#unreleased).
 2. Use the [reading policy](AGENTS.md#2-required-read-order) to select [SOT](SOT.md) sections, maps and contracts. Combine rows when the change crosses domains.
 3. Read [Operations](OPERATIONS.md) in full before analytics, update checks, Lighthouse or incident diagnosis. Follow the build prerequisites in AGENTS before any approved Windows build.

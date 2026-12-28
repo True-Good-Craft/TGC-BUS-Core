@@ -2,6 +2,132 @@
 
 ## [Unreleased]
 
+### Echo PR 575 release test fixture (1.4.4.64)
+- The disposable repository used by the release preflight and handoff tests now supplies notice texts for code inside the Python runtime as placeholders marked synthetic, for whichever interpreter runs the tests. It had copied the Windows evidence for CPython 3.11.9, so 33 tests that need a releasable source failed on Linux, which runs 3.12.
+- New tests check that missing and mismatched inputs are still refused, and that the tracked evidence is still refused for another interpreter.
+- Tests and documentation only. The notice collector, preflight, build and gate scripts, tracked notice evidence, dependency locks, signing rules and CI are unchanged. Public version 1.4.4 is unchanged. Internal revision advanced from `1.4.4.63` to `1.4.4.64`.
+
+### Echo E08 repository governance (1.4.4.63)
+- Established branch, worktree and pull request lifecycle rules with separate publication approval.
+- Documented when complete CI results on the reviewed revision satisfy full-suite verification for documentation and CI wiring.
+
+### Echo CI UI contract audit (1.4.4.62)
+- CI now runs `scripts/ui_contract_audit.py` once per workflow run, in the Linux job before dependencies and tests. Findings, or an audit that cannot run, fail that job. The report is not uploaded.
+- Triggers, permissions, job names, tests, release and publication are unchanged. No application behavior changed. Public version 1.4.4 is unchanged. Internal revision advanced from `1.4.4.61` to `1.4.4.62`.
+
+### Echo Docker build context (1.4.4.61)
+- Excluded local environments, test workspaces, databases, backups, private plugin files and common key formats from the Docker build context. Existing images and runtime volumes are unchanged.
+
+### Echo C4 one UI contract audit (1.4.4.60)
+- `scripts/ui_contract_audit.py` now carries the checks of the old structural guard: direct `fetch` and `window.fetch` ownership, the legacy `/app/inventory/run` route, `raw_qty` and prefixed quantity keys (including in `app.js`), and a default `ea` unit in cards. Conversion signatures are listed without failing the audit. A missing `core/ui/app.js` now stops the audit with exit `2`.
+- Removed `scripts/ui_phaseA_structural_guard.sh`, which nothing ran. It remains in commit `a043c7f`.
+- No UI or application behavior changed, and the audit is still not part of CI or the release gate. Public version 1.4.4 is unchanged. Internal revision advanced from `1.4.4.59` to `1.4.4.60`.
+
+### Echo C3 Known Limits and historical cleanup (1.4.4.59)
+- The page behind **Known Limits** on Home now opens with the current limits of BUS Core 1.4.4 and ways around them, covering sign-in, jobs, invoices, inventory, Home and backups. The maintainer worksheet follows it under its own heading, now with sign-in, jobs and invoice steps; every box is still unchecked. The link and the screens are unchanged.
+- Removed `docs/releases/lazorallthecore-community-polish.md`, which had been folded into the [1.3.2 release notes](docs/releases/v1.3.2.md). It remains in commit `a043c7f`.
+- No application behavior changed. Public version 1.4.4 is unchanged. Internal revision advanced from `1.4.4.58` to `1.4.4.59`.
+
+### Echo C2 executable size trial (1.4.4.58)
+- Excluded `pytest`, `_pytest` and `pygments` from the Windows executable. The release environment installs them for the test run, and only optional imports in `httpx` and `anyio` reached them.
+- The application started on a disposable database and ran an update check through a fake transport with the three made unimportable. No build has run, so the size change, the packed module list and a packaged start are not yet confirmed. Public version 1.4.4 is unchanged. Internal revision advanced from `1.4.4.57` to `1.4.4.58`.
+
+### Echo C2 notice texts and early check (1.4.4.57)
+- Added the upstream licence and notice texts for the code that ships without package metadata: the runtime's OpenSSL, SQLite, Expat, zlib, libmpdec and XZ, OpenSSL 4.0.1 and the Rust crates and standard library inside `cryptography` and `pydantic-core`. They are under `scripts/notice_sources/`, byte for byte, with hashes and origins.
+- The source preflight and plan mode now check those inputs without a build. Unconfirmed evidence is listed, not hidden. The check of the finished build is unchanged and no build has run yet. Public version 1.4.4 is unchanged. Internal revision advanced from `1.4.4.56` to `1.4.4.57`.
+
+### Echo C2 image metadata and credit (1.4.4.56)
+- Removed the design-tool text metadata, which carried account identifiers, from seven sidebar icons. Image data, size, density and transparency are unchanged. Earlier releases and Git history still hold the old files.
+- Added the artwork credit to the maintainer notice. Public version 1.4.4 is unchanged. Internal revision advanced from `1.4.4.55` to `1.4.4.56`.
+
+### Echo C2 Windows third-party notices (1.4.4.55)
+- A bundled Windows build now collects the licence and notice texts of what it actually packs into `license/third-party/` in the ZIP, offline and unchanged, and ZIP verification rejects missing, altered or unlisted notices and more than 256 entries.
+- A signed build now stops before signing when required notice evidence is missing or mismatched. No texts are supplied yet for some runtime and compiled libraries, so the next signed build stops until they are.
+- Existing distributed documents, signing and update handoff are unchanged. No build was run. Public version 1.4.4 is unchanged. Internal revision advanced from `1.4.4.54` to `1.4.4.55`.
+
+### Echo C1 follow-up: archive flag upgrade and migration retirement (1.4.4.54)
+- Startup now adds `items.is_archived` to a database created before 0.12.0, with the model's non-null false default. Before this, item and recipe requests on such a database failed. Existing rows and values are kept. This sets no supported-version floor and converts nothing else.
+- Removed four hand-run migration scripts that nothing called (two under `core/appdb/migrations/`, two SQL files under `migrations/`). Startup never ran them; they remain in commit `ba50b37`. `core/appdb/ensure.py` is held.
+- Public version 1.4.4 is unchanged. Internal revision advanced from `1.4.4.53` to `1.4.4.54`.
+
+### Echo C1 test isolation (1.4.4.53)
+- Load the authentication store after the test client resets the database models so the two account-state checks can run independently of test collection order.
+
+### Echo C1 upgrade and restore evidence (1.4.4.52)
+- Added tests showing that a synthetic database with the 1.4.2 to 1.4.4 schema needs no schema change, keeps its rows across two startups, and survives a backup, restore and restart. Added the frozen schema fixture they use.
+- Tests only. No application, schema or migration change, no new supported-version floor, and public version 1.4.4 is unchanged. Internal revision advanced from `1.4.4.51` to `1.4.4.52`.
+
+### Echo B6 discovery cleanup (1.4.4.51)
+- Removed the disconnected plugin discovery modules and their import allowlist. Replaced loader-only tests with a startup check using a discoverable sample plugin. The separate transform sandbox and Windows release signing are unchanged.
+
+### Repository hygiene, Echo B6 second batch (1.4.4.50)
+- Removed the disconnected legacy plugin launcher, loader, runtime and API modules, the `load_core_config` helper, and the unused plugin registry module and `config/plugins.json`. Nothing reached them; no behavior changes.
+- The newer plugin loader, security controls and their tests are unchanged and await separate review.
+- Public version 1.4.4 is unchanged. Internal revision advanced from `1.4.4.49` to `1.4.4.50`.
+
+### Repository hygiene, Echo B6 first batch (1.4.4.49)
+- Removed the abandoned plugin implementations and template in `plugins/` and `core/plugins_builtin/`. Nothing loaded them; no behavior changes.
+- Kept the `plugins/__init__.py` package marker for the retained sandbox runner. Plugin loader modules are not retired in this batch.
+- Corrected the transparency report and configuration wording in the current maps and data lifecycle notes.
+- Public version 1.4.4 is unchanged. Internal revision advanced from `1.4.4.48` to `1.4.4.49`.
+
+### Repository hygiene, Echo B5e (1.4.4.48)
+- Removed the unused provider adapters in `core/adapters/`, the catalog manager and the provider probe, with the `CatalogManager` and `PROBE_TIMEOUT_SEC` exports. Nothing in the application used them; no behavior changes.
+- Retired the four containment tests of the removed filesystem helper. The selector tests now use `tests/test_path_safety.py` and `core/utils/pathsafe.py` at the same tiers.
+- Public version 1.4.4 is unchanged. Internal revision advanced from `1.4.4.47` to `1.4.4.48`.
+
+### Repository hygiene, Echo B5d (1.4.4.47)
+- **Plugins are no longer loaded.** Startup does not discover or run code from `plugins/`, `plugins_user/` or the built-in plugin folders. A plugin placed there has no effect.
+- **Removed API routes:** `GET /plugins`, `POST /plugins/{service_id}/read`, `POST /plugins/{pid}/enable`, `POST /probe` and `/ui/plugins/*`. No screen called them.
+- `/capabilities` and `/transparency.report` keep their shape; the enabled-plugin list is empty. The local reader, organizer, plan, import and transform routes behave as before.
+- Plugin folders and settings files are left in place. Loader modules, plugin trees and the sandbox and transform routes are held for separate review.
+- Public version 1.4.4 is unchanged. Internal revision advanced from `1.4.4.46` to `1.4.4.47`.
+
+### Echo B5c API coverage (1.4.4.46)
+- Retired three tests of the removed Google delete and revoke handlers. The OpenAPI check now verifies that Google routes are absent and local drive discovery and both reporting endpoints remain documented.
+
+### Repository hygiene, Echo B5c (1.4.4.45)
+- **Removed API routes:** `GET /drive/available_drives`, `GET`/`POST`/`DELETE /settings/google`, `POST /oauth/google/start`, `GET /oauth/google/callback`, `POST /oauth/google/revoke` and `GET /oauth/google/status`. No screen called them.
+- **You can no longer delete or revoke Google values in BUS Core.** A client ID, client secret and refresh token saved earlier are left in local secret storage and are no longer read at startup. Local storage is separate from authorization at Google: revoke access from the Google account's third-party connections page.
+- `/capabilities` and `/transparency.report` keep their shape and no longer list the Google sign-in or Drive entries.
+- Removed the Google status parameter from the session-contract test; its assertions and the `/policy` case are unchanged.
+- Public version 1.4.4 is unchanged. Internal revision advanced from `1.4.4.44` to `1.4.4.45`.
+
+### Echo UI cleanup (1.4.4.44)
+- Removed the dormant JavaScript router and its three unused route files. Added checks for live route normalization and extended session coverage to GET /policy.
+
+### Repository hygiene, Echo B5 first batch (1.4.4.43)
+- **Removed API routes:** `POST /catalog/open`, `POST /catalog/next`, `POST /catalog/close`, `GET /index/state`, `POST /index/state` and `GET /index/status`. No screen called them. Anyone calling them directly now gets no such route. The three catalog routes already failed with a server error.
+- Retired the background indexer and its startup and shutdown steps. No indexing provider was registered, so it had nothing to index. Database import no longer stops and restarts it; locking, handle disposal, file replacement, journal archiving and error responses are unchanged.
+- An existing `data/index_state.json` is not deleted, read or written. `BUS_DISABLE_INDEX` no longer has any effect.
+- Removed two unused UI files, `js/lib/unit-preferences.js` and `assets/sidebar-icon-sheet.png`.
+- Removed indexer-only test setup. No assertion changed.
+- Public version 1.4.4 is unchanged. Internal revision advanced from `1.4.4.42` to `1.4.4.43`.
+
+### Repository hygiene, Echo B3 and B4 (1.4.4.42)
+- Retired the old console menu and plugin hub (`core/menu_spec.py`, `core/menu_render.py`, `core/plugins_hub.py`) and the modules only they or nothing used (`core/runtime_state.py`, `core/brand.py`, `core/system_check.py`, `core/config_validate.py`). No entry point ran them. The tray's Show Console action is unchanged.
+- Retired `core/retention.py`, which pruned old run folders and truncated logs but had no caller. Removing it changes no pruning behavior and deletes no data.
+- Retired `tests/test_retention.py` (two tests) with it. The test selector and its tests no longer use retention as an example owner; one parameter case is gone.
+- Kept `load_core_config`, `core/plugin_manager.py`, `core/plugin_api.py` and `core/_internal/runtime.py`: they are tied to the isolation, signing and permission code held for separate review. Stored files are unchanged, including `data/plugins_state.json`, which is still read.
+- Registered routes and the API schema's operation list were the same before and after. Retired files remain in Git history at commit `cf660f2`.
+- Public version 1.4.4 is unchanged. Internal revision advanced from `1.4.4.41` to `1.4.4.42`.
+
+### Repository hygiene, Echo Wave B first batch (1.4.4.41)
+- Retired the command dispatcher (`core/bus/`) and its action card planner (`core/action_cards/planner.py`). The dispatcher could not be imported and nothing loaded it. The action card model stays because `core/policy/approvals.py` imports it.
+- Retired `core/audit.py` and the empty `core/audit/` package. Their only importer was the dispatcher. Authentication audit (`core/auth/audit.py`) is unchanged.
+- Retired two modules that duplicated active ones: `core/config.py`, which the `core.config` package always shadowed, and `core/settings/reader.py`, whose two functions `core.settings` no longer re-exports. Active settings code, paths and stored files are unchanged.
+- Registered routes and the API schema's operation list were the same before and after. Retired files remain in Git history at commit `d20a77f`.
+- Public version 1.4.4 is unchanged. Internal revision advanced from `1.4.4.40` to `1.4.4.41`.
+
+### Repository hygiene, Echo Wave A (1.4.4.40)
+- Moved the four local-root containment tests from `core/adapters/fs/` to `tests/test_provider_paths.py`, unchanged. The test selector no longer special-cases the old path.
+- Retired `tests/test_master_index.py` and `tests/test_sheets_index.py`. They imported `tgc` modules that are not in the repository, so their 19 test definitions never ran.
+- Retired three unused development helpers: `scripts/validate_finance_flow.py`, `scripts/verify_db.ps1` and `scripts/db_reset.py`. `core/appdb/ensure.py` and all databases and migrations are unchanged.
+- The UI contract audit report is no longer tracked. The audit still writes `reports/ui_contract_audit.md`.
+- `.gitignore` now covers SQLite sidecar files, `data/index_state.json`, its temporary file, `data/settings_plugins.json` and the audit report.
+- Retired files remain in Git history; commit `d20a77f` holds the last copy of each.
+- No product behavior, workflow or build change. Public version 1.4.4 is unchanged. Internal revision advanced from `1.4.4.39` to `1.4.4.40`.
+
 ### Windows fixture environment (1.4.4.39)
 - Run launcher recorder tests from temporary PowerShell files with the same Windows environment isolation as the missing-environment tests. Retain all checks and timeout bounds.
 

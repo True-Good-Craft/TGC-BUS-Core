@@ -48,6 +48,8 @@ Do not rediscover known access paths by probing every surface. Follow the checke
 
 ## 3. Scope and approval gates
 
+Follow the [repository lifecycle authority](SOT.md#repository-lifecycle-authority) for branches, worktrees, pull requests, tags and publication.
+
 Repository reads are allowed when they are within the task. The following require explicit owner approval for the specific action or a task whose wording clearly authorizes it:
 
 - changing files;

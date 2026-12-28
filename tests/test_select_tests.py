@@ -9,9 +9,10 @@ pytestmark = pytest.mark.unit
 
 @pytest.mark.parametrize(("path", "level"), [
     ("CHANGELOG.md", "T0"), ("README.md", "T0"),
-    ("core/retention.py", "T1"), ("core/runtime/windows_tray.py", "T1"),
+    ("core/runtime/windows_tray.py", "T1"),
     ("core/ui/css/app.css", "T2"), ("core/api/routes/vendors.py", "T2"),
-    ("tests/test_contacts.py", "T1"), ("core/adapters/fs/test_provider_paths.py", "T1"),
+    ("tests/test_contacts.py", "T1"), ("tests/test_path_safety.py", "T1"),
+    ("core/utils/pathsafe.py", "T3"),
     ("tests/conftest.py", "T3"), ("unmapped.py", "T3"),
     ("tests/test_deleted.py", "T3"), ("core/api/routes/auth.py", "T3"),
     ("core/version.py", "T3"), (".github/workflows/ci.yml", "T3"),
@@ -25,24 +26,26 @@ def test_risk_floor(path, level):
 
 
 def test_order_duplicates_and_windows_paths():
-    paths = ["core/retention.py", "core/runtime/windows_tray.py"]
+    paths = ["core/runtime/windows_tray.py", "core/api/routes/vendors.py"]
     result = selector.plan(paths)
-    assert result == selector.plan([paths[1], r"core\retention.py", "./core/retention.py"])
+    assert result == selector.plan([paths[1], r"core\runtime\windows_tray.py", "./core/runtime/windows_tray.py"])
     assert result["level"] == "T2"
-    assert result["commands"][0][4:] == ["tests/test_retention.py", "tests/test_windows_tray.py"]
+    assert result["commands"][0][4:] == ["tests/api/test_phase1_canonical_surface.py",
+                                         "tests/api/test_system_state.py", "tests/test_contacts.py",
+                                         "tests/test_windows_tray.py"]
 
 
 def test_critical_override_and_revision_exception():
-    assert selector.plan(["core/retention.py"], floor=3)["level"] == "T3"
+    assert selector.plan(["core/runtime/windows_tray.py"], floor=3)["level"] == "T3"
     assert selector.plan(["core/version.py"], internal_bump=True)["level"] == "T0"
     assert selector.plan(["core/version.py", "new.py"], internal_bump=True)["level"] == "T3"
 
 
 def test_missing_target_escalates(tmp_path):
-    source = tmp_path / "core/retention.py"
-    source.parent.mkdir()
+    source = tmp_path / "core/runtime/windows_tray.py"
+    source.parent.mkdir(parents=True)
     source.touch()
-    assert selector.plan(["core/retention.py"], root=tmp_path)["level"] == "T3"
+    assert selector.plan(["core/runtime/windows_tray.py"], root=tmp_path)["level"] == "T3"
 
 
 @pytest.mark.parametrize("paths", [[], [""], ["../outside"], ["/tmp/path"], [r"C:\a.py"]])
@@ -71,8 +74,8 @@ def test_worktree_includes_untracked_and_both_sides_of_rename(monkeypatch):
 
 
 def test_two_components_and_explicit_escalation():
-    assert selector.plan(["core/retention.py", "tests/test_retention.py"])["level"] == "T1"
-    assert selector.plan(["core/retention.py", "tests/test_contacts.py"])["level"] == "T2"
+    assert selector.plan(["core/runtime/windows_tray.py", "tests/test_windows_tray.py"])["level"] == "T1"
+    assert selector.plan(["core/runtime/windows_tray.py", "tests/test_contacts.py"])["level"] == "T2"
     with pytest.raises(ValueError):
         selector.plan(["README.md"], internal_bump=True)
     assert selector.plan(["README.md"], floor=3)["level"] == "T3"

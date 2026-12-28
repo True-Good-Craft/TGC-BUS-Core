@@ -21,7 +21,15 @@ This document summarizes where BUS Core data lives and how to interpret retentio
 | `%LOCALAPPDATA%\BUSCore\secrets\*` | Encrypted secret fallback and key material | Managed through approved application paths; never dump in diagnostics |
 | `%LOCALAPPDATA%\BUSCore\updates\` | Manifest/download/version cache and `state.json` | Guarded manual staging and next-start handoff evidence |
 
-`%LOCALAPPDATA%\BUSCore\app\config.json` is legacy compatibility input only. `data/index_state.json` and `data/settings_plugins.json` remain repo-local mutable-state drift rather than preferred durable authority.
+`%LOCALAPPDATA%\BUSCore\app\config.json` is legacy compatibility input only. A `data/settings_plugins.json` or `data/plugins_state.json` left by an earlier version is not deleted; plugins are no longer loaded, so neither has an effect. A `data/index_state.json` left by an earlier version is no longer read or written, and is not deleted.
+
+## Retired Google integration
+
+Internal revision 1.4.4.45 removed the Google settings, sign-in and Drive listing routes. A client ID, client secret and refresh token saved by an earlier version remain in local secret storage (the OS keyring where available, otherwise the encrypted files under `secrets\`). BUS Core no longer reads them at startup and does not delete them.
+
+- BUS Core can no longer delete these values or revoke access for you.
+- Local storage and authorization at Google are separate. Removing the local copy would not revoke access, and keeping it does not mean access is still granted.
+- To revoke access, use the third-party connections page of the Google account that granted it.
 
 ## Lifecycle principles
 
@@ -31,7 +39,7 @@ This document summarizes where BUS Core data lives and how to interpret retentio
 4. Product telemetry uses a strict non-business schema and exact acknowledgement. Update-route counts are a separate receiver aggregate.
 5. Telemetry writes are atomic per JSON file but not transactional across state, queue, and dead-letter files.
 6. Current runtime treats malformed/unreadable telemetry and update-state JSON as empty/default rather than quarantining it. Validate raw files before launch or interpretation.
-7. Starting BUS Core can initialize/migrate/index, write logs, queue startup milestones, and begin delivery. It is not a read-only diagnostic.
+7. Starting BUS Core can initialize/migrate, write logs, queue startup milestones, and begin delivery. It is not a read-only diagnostic.
 
 ## Telemetry retention and clearing
 
@@ -48,6 +56,6 @@ This document summarizes where BUS Core data lives and how to interpret retentio
 - Use application settings for ordinary config and consent changes. These are mutations and must not be performed merely for diagnosis.
 - Use encrypted export/import workflows for database portability. Restore/import is a high-impact operation with maintenance, database, journal, and telemetry effects.
 - Direct deletion or rotation of AppData state is destructive maintenance and requires an exact target, backup/retention decision, and explicit owner approval.
-- `/transparency.report` summarizes policy/path/plugin information but currently hardcodes telemetry off. Use approved raw local state or protected `/app/telemetry/status` for telemetry delivery state.
+- `/transparency.report` summarizes policy, path and capability information (its enabled-plugin list is always empty) but currently hardcodes telemetry off. Use approved raw local state or protected `/app/telemetry/status` for telemetry delivery state.
 
 For diagnosis, follow `OPERATIONS.md`; do not infer side effects from HTTP method names.

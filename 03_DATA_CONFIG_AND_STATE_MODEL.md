@@ -13,9 +13,9 @@ Stability in this phase depends on one durable authority per class of state. Dur
 | Bus mode (`demo` / `prod`) | File/env-backed | Canonical | `core/appdata/paths.py::resolve_bus_mode()` | Priority: `bus_mode.json`, env var, flag file, default. |
 | App runtime config | File-backed | Canonical | `%LOCALAPPDATA%\BUSCore\config.json` via `core/config/manager.py` | Single durable app-runtime authority for launcher, UI, backup, updates, telemetry consent, write gate, policy fields, and top-level `update_check_first_reported`. |
 | Legacy app-local config fallback | File-backed | Legacy | `%LOCALAPPDATA%\BUSCore\app\config.json` via compatibility reads in `core/config/manager.py` | Read-only fallback for recognized old keys (`writes_enabled`, `role`, `plan_only`) when canonical values are absent. |
-| Reader roots / Drive include settings | File-backed | Canonical | `%LOCALAPPDATA%\BUSCore\settings_reader.json` via `core/settings/reader_state.py` | Governs local FS and Drive provider behavior. |
-| Plugin enabled flags | Repo-local file-backed | Drifted | `data/settings_plugins.json` via `core/plugins/loader.py` | Live mutable state outside AppData; treat as drift/technical debt relative to the local durable authority model. |
-| Background index freshness | Repo-local file-backed | Drifted | `data/index_state.json` via `core/api/http.py` | Live mutable state outside AppData; also drift relative to the local durable authority model. |
+| Reader roots / Drive include settings | File-backed | Canonical | `%LOCALAPPDATA%\BUSCore\settings_reader.json` via `core/settings/reader_state.py` | Governs local FS behavior. Stored `drive_includes` values are retained and unused by any route. |
+| Plugin enabled flags | Repo-local file-backed | Legacy | `data/settings_plugins.json` | No route or startup step reads or writes it. An existing file is left in place. |
+| Legacy plugin enable flags | Repo-local file-backed | Legacy | `data/plugins_state.json` via `core/plugins_state.py` | The retained capability runtime can still read it. No app code writes it, and no plugin is loaded for it to apply to. |
 | First-run / demo readiness | Derived runtime state | Canonical | `GET /app/system/state` from DB counts + bus mode | UI adds secondary local flags on top. |
 | Onboarding complete / EULA accepted / imperial mode | localStorage/UI state | Secondary | `core/ui/app.js` | UI-facing state only; not the source of business truth. |
 | Session/auth state | Runtime token or DB session | Mode-dependent | `AppState.tokens`, `session_token.txt`, `auth_sessions` | `tgc.security.require_token_ctx` is a compatibility wrapper over `core.api.http`. See [session storage](#db-backed-auth-state-and-route-surface). |
@@ -68,7 +68,8 @@ Stability in this phase depends on one durable authority per class of state. Dur
 | --- | --- | --- | --- |
 | Declared schema | Canonical | `core/appdb/models.py`, `core/appdb/models_recipes.py`, `core/appdb/models_jobs.py`, `core/appdb/models_invoices.py`, `core/appdb/models_auth.py` | Primary table/column contract. |
 | Startup schema materialization | Canonical | `Base.metadata.create_all()` in `core/api/http.py::startup_migrations()` | Main runtime migration path. |
-| Additive startup patches | Canonical | `_ensure_schema_upgrades()` in `core/api/http.py` | Adds columns/indexes and normalizes vendor name index. |
+| Additive startup patches | Canonical | `_ensure_schema_upgrades()` in `core/api/http.py` | Adds columns (including `items.is_archived` for pre-0.12.0 databases) and indexes, and attempts to make vendor names non-unique. |
+| Hand-run development helper | Held for review | `core/appdb/ensure.py` | Startup does not call it. Not part of the upgrade path. |
 | Alembic / formal migration runner | Not determined from repository evidence | No `migrations/env.py` or versions tree detected | Formal migration toolchain not present in repo. |
 
 ## Storage locations by class
@@ -107,8 +108,9 @@ These files exist today, but they are not ideal durable authorities. They are be
 
 | Path | Status | Purpose |
 | --- | --- | --- |
-| `data/index_state.json` | Drifted | Drive/local index freshness state. |
-| `data/settings_plugins.json` | Drifted | Plugin enabled flags. |
+| `data/index_state.json` | Retired | Written by the removed background indexer. An existing file is left in place and is not read or written. |
+| `data/settings_plugins.json` | Legacy | Plugin enabled flags from earlier versions, unused. |
+| `data/plugins_state.json` | Legacy | Older plugin enabled flags, read only. |
 
 ### Generated artifacts and journals
 
@@ -126,8 +128,7 @@ These files exist today, but they are not ideal durable authorities. They are be
 
 | State | Status | Authority |
 | --- | --- | --- |
-| OAuth state cache (`_OAUTH_STATES`) | Canonical | In-process memory in `core/api/http.py` |
-| `RUN_ID`, `LOG_FILE`, background index task state | Canonical | In-process memory in `core/api/http.py` |
+| `RUN_ID`, `LOG_FILE` | Canonical | In-process memory in `core/api/http.py` |
 | `window.BUS_ROUTE`, `runtimeSystemState` | Secondary | SPA in-memory route/runtime state |
 | `startupCheckDone` | Secondary | UI in-memory update-notice guard |
 | `app.state.startup_update_check_result` and lock | Canonical per-launch update guard | Backend-enforced one-shot startup check state; resets on application launch and does not affect manual checks. |
@@ -140,7 +141,6 @@ These files exist today, but they are not ideal durable authorities. They are be
 | `%LOCALAPPDATA%\BUSCore\app\config.json` | Legacy compatibility input | Read-only fallback for `writes_enabled`, `role`, `plan_only` only when canonical values are absent | `core/config/manager.py` compatibility read path |
 | `%LOCALAPPDATA%\BUSCore\settings_reader.json` | Canonical | `enabled`, `local_roots`, `drive_includes.*` | `core/settings/reader_state.py` |
 | `config/policy.json` | Canonical | `version`, `mode`, `rules[]` | `core/runtime/policy.py` |
-| `config/plugins.json` | Canonical repo-shipped config | Discovery/command-bus plugin registry toggles | `core/registry/plugins_json.py` |
 
 ## First-run and onboarding authority
 
@@ -165,13 +165,12 @@ For writes from `core/api/routes/jobs.py` and `core/api/routes/invoices.py`, see
 ## Objective state risks
 
 - Canonical: durable app-runtime config authority is `%LOCALAPPDATA%\BUSCore\config.json`; `%LOCALAPPDATA%\BUSCore\app\config.json` remains legacy compatibility input only.
-- Drifted: some live mutable state (`data/index_state.json`, `data/settings_plugins.json`) lives in repo `data/`, not AppData, which weakens the one-authority-per-state-class model.
 - Narrowed drift: validator authority is canonical in `core.api.http`, but session/auth state still spans cookie, `AppState.tokens`, global `SESSION_TOKEN`, and a token file.
 - Canonical boundary: invoice rows are local billing truth, invoice lines are not inventory movements, and invoice payment truth is represented by one invoice-linked sale cash event.
-- Drifted: `vendors.name` is declared unique in ORM metadata, but startup migration logic drops the unique-name index and recreates a non-unique one.
+- Drifted: the intended rule is that vendors and contacts may share a name, with IDs giving identity. The ORM declares `vendors.name` unique, and on a database created with that table constraint startup cannot remove it (the drop of its automatic index fails and only a non-unique index is added), so a duplicate name is rejected with an unhandled error. Remediation is pending and separate.
 - Secondary: onboarding suppression and EULA acceptance are localStorage flags layered on top of backend first-run truth.
 - Presentation-only: selected UI theme variant is browser localStorage state and is intentionally separate from `%LOCALAPPDATA%\BUSCore\config.json`.
-- Secondary: SQL migration snippets exist, but runtime schema authority is still primarily code-driven startup logic.
+- Canonical: runtime schema authority is the code-driven startup logic. The unrun SQL and Python migration scripts have been removed.
 
 ## Freeze Notes
 

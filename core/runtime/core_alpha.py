@@ -36,7 +36,6 @@ from core.runtime.crypto import decrypt, encrypt
 from core.runtime.journal import JournalManager
 from core.runtime.policy import PolicyEngine
 from core.runtime.sandbox import SandboxError, run_transform
-from core.secrets import Secrets
 from core.version import VERSION
 from tgc.bootstrap_fs import DATA, LOGS, ensure_first_run
 
@@ -63,113 +62,13 @@ class CoreAlpha:
         self.broker = get_broker()
         self.ready = True
         self._lock = threading.Lock()
+        # Always empty since plugin discovery was retired; transform and the
+        # transparency report still read it.
         self._plugins: List[PluginRecord] = []
         self.session_token: Optional[str] = None
-        self._load_plugins()
         self._register_core_capabilities()
 
-    @property
-    def plugins(self) -> List[PluginRecord]:
-        return list(self._plugins)
-
-    def _load_plugins(self) -> None:
-        from core.plugins_alpha import discover_alpha_plugins
-
-        plugins: List[PluginRecord] = []
-        for plugin in discover_alpha_plugins():
-            manifest = plugin.manifest()
-            try:
-                desc = plugin.describe() or {}
-            except Exception:
-                desc = {}
-            services = [str(s) for s in desc.get("services", []) if isinstance(s, str)]
-            scopes = [str(s) for s in desc.get("scopes", []) if isinstance(s, str)]
-            configured = bool(services)
-            record = PluginRecord(
-                id=str(getattr(plugin, "id", plugin.__class__.__name__)),
-                name=str(getattr(plugin, "name", plugin.__class__.__name__)),
-                version=str(getattr(plugin, "version", "0")),
-                services=services,
-                scopes=scopes,
-                manifest=manifest,
-                configured=configured,
-                instance=plugin,
-            )
-            plugins.append(record)
-            self._register_capabilities(record)
-            if configured and hasattr(plugin, "register_broker"):
-                try:
-                    plugin.register_broker(self.broker)
-                except Exception:  # Optional plugin broker hook; plugin still loads without broker registration.
-                    pass
-        self._plugins = plugins
-        try:
-            from core.plugins.loader import all_plugins
-
-            for module in all_plugins().values():
-                register_fn = getattr(module, "register_broker", None)
-                if callable(register_fn):
-                    try:
-                        register_fn(self.broker)
-                    except Exception:  # Optional plugin broker hook; one plugin must not block others.
-                        continue
-        except Exception:  # Compatibility fallback: plugin loader may be unavailable in minimal runtimes.
-            pass
-        registry.emit_manifest_async()
-
-    def _register_capabilities(self, record: PluginRecord) -> None:
-        provides = record.manifest.get("provides", [])
-        requires = record.manifest.get("requires", [])
-        if not isinstance(provides, list):
-            provides = []
-        status = "pending" if record.configured else "blocked"
-        reason = None if record.configured else "plugin_not_configured"
-        for cap in provides:
-            policy_block = {"allowed": record.configured, "reason": reason}
-            if requires:
-                policy_block["requires"] = requires
-            registry.upsert(cap, provider=record.id, status=status, policy=policy_block)
-
     def _register_core_capabilities(self) -> None:
-        client_id = Secrets.get("google_drive", "client_id")
-        client_secret = Secrets.get("google_drive", "client_secret")
-        refresh_token = Secrets.get("google_drive", "oauth_refresh")
-        oauth_ready = bool(client_id and client_secret and refresh_token)
-        registry.upsert(
-            "auth.google.oauth",
-            provider="core",
-            status="ready" if oauth_ready else "blocked",
-            policy={
-                "allowed": oauth_ready,
-                "reason": None if oauth_ready else "missing_credentials",
-            },
-            meta={
-                "has_client": bool(client_id and client_secret),
-                "has_refresh": bool(refresh_token),
-            },
-        )
-
-        try:
-            drive_status = self.broker.service_call("google_drive", "status", {}) or {}
-        except Exception:
-            drive_status = {}
-        drive_configured = bool(drive_status.get("configured"))
-        drive_exchange = bool(drive_status.get("can_exchange_token"))
-        drive_ready = drive_exchange
-        drive_policy = {"allowed": drive_ready}
-        if not drive_ready:
-            drive_policy["reason"] = "not_configured" if not drive_configured else "token_unavailable"
-        registry.upsert(
-            "drive.files.read",
-            provider="core",
-            status="ready" if drive_ready else "blocked",
-            policy=drive_policy,
-            meta={
-                "configured": drive_configured,
-                "can_exchange_token": drive_exchange,
-            },
-        )
-
         try:
             local_status = self.broker.service_call("local_fs", "status", {}) or {}
         except Exception:
@@ -299,77 +198,6 @@ class CoreAlpha:
             "data_paths": [str(DATA), str(LOGS)],
             "retention_policy": {"journal": "manual", "logs": "manual"},
         }
-
-    def plugin_list(self) -> List[Dict[str, Any]]:
-        out: List[Dict[str, Any]] = []
-        descriptors: Dict[str, Dict[str, Any]] = {}
-        try:
-            from core.plugins.loader import iter_descriptors
-
-            descriptors = {str(d.get("id")): d for d in iter_descriptors() if isinstance(d, dict)}
-        except Exception:
-            descriptors = {}
-        seen: set[str] = set()
-        for record in self._plugins:
-            if not record.configured:
-                continue
-            descriptor = descriptors.get(record.id, {})
-            name = str(descriptor.get("name") or record.name)
-            version = str(descriptor.get("version") or record.version)
-            services = record.services or []
-            scopes = record.scopes or []
-            builtin = bool(descriptor.get("builtin")) if descriptor else False
-            enabled = bool(descriptor.get("enabled", True)) if descriptor else True
-            out.append(
-                {
-                    "id": record.id,
-                    "name": name,
-                    "services": services,
-                    "scopes": scopes,
-                    "version": version,
-                    "builtin": builtin,
-                    "enabled": enabled,
-                    "ui": descriptor.get("ui") if descriptor and descriptor.get("ui") else {},
-                }
-            )
-            seen.add(record.id)
-        for pid, descriptor in descriptors.items():
-            if pid in seen:
-                continue
-            services = descriptor.get("services")
-            scopes = descriptor.get("scopes")
-            out.append(
-                {
-                    "id": pid,
-                    "name": str(descriptor.get("name") or pid),
-                    "services": [str(s) for s in services] if isinstance(services, list) else [],
-                    "scopes": [str(s) for s in scopes] if isinstance(scopes, list) else [],
-                    "version": str(descriptor.get("version") or ""),
-                    "builtin": bool(descriptor.get("builtin")),
-                    "enabled": bool(descriptor.get("enabled", True)),
-                }
-            )
-        return out
-
-    def update_capabilities_after_probe(self, results: Dict[str, Dict[str, Any]]) -> None:
-        for record in self._plugins:
-            if not record.configured:
-                continue
-            service_ok = any(results.get(svc, {}).get("ok") for svc in record.services)
-            status = "ready" if service_ok else "blocked"
-            policy = {"allowed": service_ok}
-            if not service_ok:
-                policy["reason"] = "probe_failed"
-            for cap in record.manifest.get("provides", []):
-                registry.upsert(cap, provider=record.id, status=status, policy=policy)
-        registry.emit_manifest_async()
-
-    def probe_services(self, services: List[str]) -> Dict[str, Any]:
-        from core.runtime.probe import probe_services
-
-        results = probe_services(self.broker, services)
-        self.update_capabilities_after_probe(results)
-        return results
 
 
 __all__ = ["CoreAlpha", "PluginRecord"]
