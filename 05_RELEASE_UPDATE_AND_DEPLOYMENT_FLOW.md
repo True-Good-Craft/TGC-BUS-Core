@@ -228,6 +228,8 @@ Publication safeguards are unresolved and need a separate review. Nothing in thi
 
 ## Docker Deployment Boundary
 
+The Dockerfile copies the repository context into `/app`. Docker applies `.dockerignore` independently of Git. Keep local databases, backups, keys and other operator files outside the checkout. The exclusion list covers known paths and formats only. Use a clean checkout for distributable builds.
+
 BUS Core is local-first software. The default Docker Compose runtime publishes the app to host loopback only with `127.0.0.1:8765:8765`; the container-internal Uvicorn bind remains `0.0.0.0` so Docker networking works. BUS Core is not safe for LAN or public exposure by default because `/session/token` is a local bootstrap surface and the default session model is for local loopback use, not multi-user network hosting.
 
 Any non-loopback deployment requires explicit operator action, a clearly named override such as `docker-compose.lan.yml`, and stronger access controls around the host, network, reverse proxy, and session bootstrap path. Bare default host publishing such as `8765:8765` is not permitted in `docker-compose.yml`.

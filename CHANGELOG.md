@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+### Echo Docker build context (1.4.4.61)
+- Excluded local environments, test workspaces, databases, backups, private plugin files and common key formats from the Docker build context. Existing images and runtime volumes are unchanged.
+
 ### Echo C4 one UI contract audit (1.4.4.60)
 - `scripts/ui_contract_audit.py` now carries the checks of the old structural guard: direct `fetch` and `window.fetch` ownership, the legacy `/app/inventory/run` route, `raw_qty` and prefixed quantity keys (including in `app.js`), and a default `ea` unit in cards. Conversion signatures are listed without failing the audit. A missing `core/ui/app.js` now stops the audit with exit `2`.
 - Removed `scripts/ui_phaseA_structural_guard.sh`, which nothing ran. It remains in commit `a043c7f`.
