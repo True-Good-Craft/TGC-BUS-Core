@@ -20,6 +20,8 @@ from tests.test_ui_contract_containment import client_text
 
 SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
 JS = "core/ui/js"
+APP = "core/ui/app.js"
+EULA_LINE = "const response = await fetch('/license/EULA.md');"
 ENDPOINTS = ("/app/stock/in", "/app/stock/out", "/app/purchase", "/app/ledger/history", "/app/manufacture")
 
 
@@ -28,7 +30,10 @@ def baseline() -> dict[str, str]:
     return {
         f"{JS}/auth.js": client_text() + "\n",
         f"{JS}/api/canonical.js": "".join(f"apiPost('{endpoint}', payload);\n" for endpoint in ENDPOINTS),
-        f"{JS}/token.js": "const targets = ['/app/purchase'];\nconst legacy = { qty: 1 };\nconst multiplier = 1;\n",
+        APP: EULA_LINE + "\n",
+        f"{JS}/api.js": "export function rawFetch(input, init) { return fetch(input, init); }\n",
+        f"{JS}/token.js": "const targets = ['/app/purchase'];\nconst legacy = { qty: 1 };\nconst multiplier = 1;\n"
+        "const $fetch = window.fetch.bind(window);\nconst r = await fetch('/session/token');\n",
         f"{JS}/lib/units.js": "const multiplier = 1;\n",
         f"{JS}/utils/measurement.js": "const baseQty = 0;\n",
         f"{JS}/cards/inventory.js": "function format(baseQty) {}\n",
@@ -175,9 +180,30 @@ def break_encoding(root: Path) -> None:
     (root / JS / "bad.js").write_bytes(b"\xff\xfe\x00")
 
 
+def break_missing_entry_script(root: Path) -> None:
+    (root / APP).unlink()
+
+
+def break_page_encoding(root: Path) -> None:
+    (root / "core" / "ui" / "shell.html").write_bytes(b"\xff\xfe\x00")
+
+
+def break_image_among_scripts(root: Path) -> None:
+    (root / JS / "icon.png").write_bytes(b"\x89PNG\xff")
+
+
 @pytest.mark.integration
 @pytest.mark.parametrize(
-    "breakage", [break_missing_folder, break_folder_is_a_file, break_empty_folder, break_encoding]
+    "breakage",
+    [
+        break_missing_folder,
+        break_folder_is_a_file,
+        break_empty_folder,
+        break_encoding,
+        break_missing_entry_script,
+        break_page_encoding,
+        break_image_among_scripts,
+    ],
 )
 def test_input_errors_exit_2_and_write_no_report(tmp_path, breakage):
     root = make_repo(tmp_path)
@@ -218,6 +244,119 @@ def test_later_findings_replace_an_earlier_pass_report(tmp_path):
     write_tree(root, {f"{JS}/cards/other.js": "get('/api/x');"})
     assert run_engine(root).returncode == 1
     assert "- Final result: **FAIL**" in report_of(root)
+
+
+# Network request ownership and quantity rules (carried over from the retired structural guard)
+
+
+def only(counts: dict[str, int], **expected: int) -> None:
+    assert counts == {**dict.fromkeys(counts, 0), **expected}
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    ("path", "line", "group"),
+    [
+        # Direct fetch: any file under core/ui except the two owners.
+        (f"{JS}/cards/other.js", "await fetch('/app/items');", "fetch"),
+        (f"{JS}/api/other.js", "await fetch(url);", "fetch"),
+        (APP, "await fetch('/app/items');", "fetch"),
+        (APP, 'await fetch("/license/EULA.md");', "fetch"),
+        (APP, "await fetch('/license/EULA.md?v=1');", "fetch"),
+        (APP, EULA_LINE + " await fetch('/app/items');", "fetch"),
+        (f"{JS}/cards/other.js", EULA_LINE, "fetch"),
+        ("core/ui/shell.html", "<script>fetch('/x')</script>", "fetch"),
+        (f"{JS}/cards/other.js", "globalThis.fetch('/x');", "fetch"),
+        (f"{JS}/cards/other.js", "$fetch('/x');", "fetch"),
+        # window.fetch: token.js only, with or without a call.
+        (f"{JS}/cards/other.js", "const f = window.fetch;", "fetch"),
+        (f"{JS}/api.js", "const f = window.fetch;", "fetch"),
+        # Legacy route, in any quoting and any file type.
+        (f"{JS}/cards/other.js", "post('/app/inventory/run');", "endpoints"),
+        (f"{JS}/cards/other.js", "post(`/app/inventory/run?x=${id}`);", "endpoints"),
+        (f"{JS}/token.js", "post('/app/inventory/run');", "endpoints"),
+        ("core/ui/shell.html", '<form action="/app/inventory/run">', "endpoints"),
+        # Keys that only the entry script, cards and api/ rule sees.
+        (f"{JS}/cards/other.js", "send({ raw_qty: 1 });", "payload"),
+        (f"{JS}/api/other.js", "send({ raw_qty : 1 });", "payload"),
+        (APP, "send({ raw_qty: 1 });", "payload"),
+        (APP, "send({ qty: 1 });", "payload"),
+        (APP, "send({ qty_base: 1 });", "payload"),
+        (APP, "send({ quantity_int: 1 });", "payload"),
+        (APP, "send({ output_qty: 1 });", "payload"),
+        (APP, "send({ qty_required: 1 });", "payload"),
+        (f"{JS}/cards/other.js", "send({ on_hand_qty_base: 1 });", "payload"),
+        # Default unit in cards.
+        (f"{JS}/cards/other.js", "send({ uom: 'ea' });", "unit"),
+        (f"{JS}/cards/other.js", 'send({ uom: "ea" });', "unit"),
+        (f"{JS}/cards/other.js", "send({ uom: item.uom || 'ea' });", "unit"),
+    ],
+)
+def test_carried_over_rule_fails_on_a_violation(path, line, group):
+    sources = baseline()
+    sources[path] = sources.get(path, "") + line + "\n"
+    only(audit.build_report(sources, "root", "time")[1], **{group: 1})
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    ("path", "line"),
+    [
+        (f"{JS}/api.js", "await fetch(url);"),
+        (f"{JS}/cards/other.js", "refetch(); prefetch(x); rawFetch(url); apiFetch(url);"),
+        (f"{JS}/cards/other.js", "// the token fetch failed: see window.fetchCount"),
+        (f"{JS}/cards/other.js", "get('/app/inventory/running-total');"),
+        (f"{JS}/cards/other.js", "const label = item.uom || 'ea'; send({ uom: unit, uom_label: 'each' });"),
+        (f"{JS}/cards/other.js", "send({ quantity_decimal: '1', raw_qty_label });"),
+        # Outside the scope of the location-limited rules.
+        (f"{JS}/lib/other.js", "send({ raw_qty: 1, on_hand_qty_base: 2, uom: 'ea' });"),
+        (APP, "send({ uom: 'ea' });"),
+    ],
+)
+def test_carried_over_rule_accepts_allowed_text(path, line):
+    sources = baseline()
+    sources[path] = sources.get(path, "") + line + "\n"
+    only(audit.build_report(sources, "root", "time")[1])
+
+
+@pytest.mark.unit
+def test_windows_and_dotted_paths_keep_the_same_ownership():
+    windows = {name.replace("/", "\\"): text for name, text in baseline().items()}
+    only(audit.build_report(windows, "root", "time")[1])
+    dotted = {"./" + name: text for name, text in baseline().items()}
+    only(audit.build_report(dotted, "root", "time")[1])
+    windows["core\\ui\\js\\cards\\other.js"] = "fetch('/x'); send({ raw_qty: 1 });"
+    lines, counts = audit.build_report(windows, "root", "time")
+    only(counts, fetch=1, payload=1)
+    assert f"{JS}/cards/other.js:1:fetch('/x'); send({{ raw_qty: 1 }});" in lines
+
+
+@pytest.mark.unit
+def test_conversion_signatures_are_reported_but_never_fail():
+    extra = {f"{JS}/lib/units.js": "const a = toMetricBase(x); const b = fromBaseQty(y) / 1000;\n"}
+    lines, counts = audit.build_report({**baseline(), **extra}, "root", "time")
+    only(counts)
+    assert f"{JS}/lib/units.js:1:{extra[f'{JS}/lib/units.js'].strip()}" in lines
+    assert "- Final result: **PASS**" in lines
+    assert any(line.startswith("- Conversion signature notes (informational, not a failure): ") for line in lines)
+
+
+@pytest.mark.integration
+def test_images_outside_the_script_folder_are_not_read(tmp_path):
+    root = make_repo(tmp_path)
+    (root / "core" / "ui" / "logo.PNG").write_bytes(b"\x89PNG\r\n\x1a\n\xff")
+    result = run_engine(root)
+    assert result.returncode == 0, result.stderr
+
+
+@pytest.mark.integration
+def test_violation_outside_the_script_folder_exits_1(tmp_path):
+    root = make_repo(tmp_path)
+    write_tree(root, {"core/ui/shell.html": "<script>fetch('/x')</script>\n"})
+    result = run_engine(root)
+    assert result.returncode == 1, result.stderr
+    assert "network request ownership violations: 1" in result.stdout
+    assert "core/ui/shell.html:1:" in report_of(root)
 
 
 # Wrapper tests
@@ -282,7 +421,12 @@ def test_wrapper_passes_from_another_folder(shell, tmp_path, relative):
 @pytest.mark.integration
 @pytest.mark.parametrize(
     ("extra", "code"),
-    [({f"{JS}/cards/other.js": "get('/api/x');"}, 1), ({f"{JS}/bad.js": None}, 2)],
+    [
+        ({f"{JS}/cards/other.js": "get('/api/x');"}, 1),
+        ({f"{JS}/cards/other.js": "send({ uom: 'ea' });"}, 1),
+        ({"core/ui/shell.html": "<script>window.fetch</script>"}, 1),
+        ({f"{JS}/bad.js": None}, 2),
+    ],
 )
 def test_wrapper_passes_on_the_exit_code(shell, tmp_path, extra, code):
     root = make_repo(tmp_path)

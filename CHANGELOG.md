@@ -2,6 +2,16 @@
 
 ## [Unreleased]
 
+### Echo C4 one UI contract audit (1.4.4.60)
+- `scripts/ui_contract_audit.py` now carries the checks of the old structural guard: direct `fetch` and `window.fetch` ownership, the legacy `/app/inventory/run` route, `raw_qty` and prefixed quantity keys (including in `app.js`), and a default `ea` unit in cards. Conversion signatures are listed without failing the audit. A missing `core/ui/app.js` now stops the audit with exit `2`.
+- Removed `scripts/ui_phaseA_structural_guard.sh`, which nothing ran. It remains in commit `a043c7f`.
+- No UI or application behavior changed, and the audit is still not part of CI or the release gate. Public version 1.4.4 is unchanged. Internal revision advanced from `1.4.4.59` to `1.4.4.60`.
+
+### Echo C3 Known Limits and historical cleanup (1.4.4.59)
+- The page behind **Known Limits** on Home now opens with the current limits of BUS Core 1.4.4 and ways around them, covering sign-in, jobs, invoices, inventory, Home and backups. The maintainer worksheet follows it under its own heading, now with sign-in, jobs and invoice steps; every box is still unchecked. The link and the screens are unchanged.
+- Removed `docs/releases/lazorallthecore-community-polish.md`, which had been folded into the [1.3.2 release notes](docs/releases/v1.3.2.md). It remains in commit `a043c7f`.
+- No application behavior changed. Public version 1.4.4 is unchanged. Internal revision advanced from `1.4.4.58` to `1.4.4.59`.
+
 ### Echo C2 executable size trial (1.4.4.58)
 - Excluded `pytest`, `_pytest` and `pygments` from the Windows executable. The release environment installs them for the test run, and only optional imports in `httpx` and `anyio` reached them.
 - The application started on a disposable database and ran an update check through a fake transport with the three made unimportable. No build has run, so the size change, the packed module list and a packaged start are not yet confirmed. Public version 1.4.4 is unchanged. Internal revision advanced from `1.4.4.57` to `1.4.4.58`.

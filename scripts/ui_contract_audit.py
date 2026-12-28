@@ -49,10 +49,15 @@ def containment_section(sources: Mapping[str, str]) -> tuple[list[str], int]:
     return section, failures
 
 
+_UI_ROOT = "core/ui"
 _SCAN_ROOT = "core/ui/js"
+_APP_ENTRY = "core/ui/app.js"
+# Skipped only outside the script folder, where the UI keeps its images.
+_IMAGE_SUFFIXES = frozenset({".gif", ".ico", ".jpeg", ".jpg", ".png", ".webp"})
 _REPORT = "reports/ui_contract_audit.md"
 _TOKEN_WRAPPER = "core/ui/js/token.js"
 _CANONICAL_CLIENT = "core/ui/js/api/canonical.js"
+_API_CLIENT = "core/ui/js/api.js"
 
 _PAYLOAD_KEY_EXCLUDED = frozenset({_TOKEN_WRAPPER})
 _MULTIPLIER_EXCLUDED = frozenset(
@@ -91,6 +96,20 @@ _PATTERN_RULES = (
     ("Finance suspicious legacy fields found", "finance", r"unit_cost_decimal", frozenset()),
 )
 
+# Network request ownership and quantity rules. Unless stated, the scope is all of core/ui.
+_FETCH_OWNERS = frozenset({_API_CLIENT, _TOKEN_WRAPPER})
+_FETCH_CALL = r"(?<![A-Za-z0-9_])fetch\("
+# The entry script may read the packaged public EULA directly. Only this exact call is allowed.
+_EULA_FETCH = "fetch('/license/EULA.md')"
+_WINDOW_FETCH = r"\bwindow\.fetch\b"
+_LEGACY_RUN_ROUTE = r"/app/inventory/run(?![A-Za-z0-9_-])"
+# Added to the payload-key rule for the entry script, cards and api/. Matches prefixed keys too.
+_ENTRY_KEY_PATTERN = r"(qty_base|\bqty\b|quantity_int|output_qty|qty_required|raw_qty)\s*:"
+_ENTRY_KEY_FOLDERS = ("core/ui/js/api/", "core/ui/js/cards/")
+_CARDS_FOLDER = "core/ui/js/cards/"
+_DEFAULT_EA_UNIT = r"""uom\s*:\s*.*\|\|\s*['"]ea['"]|uom\s*:\s*['"]ea['"]"""
+_CONVERSION_NOTE = r"\*\s*1000|/\s*1000|\bmultiplier\b|\bbaseQty\b|toMetricBase\(|fromBaseQty\("
+
 _CANONICAL_ENDPOINTS = (
     "/app/stock/in",
     "/app/stock/out",
@@ -106,6 +125,8 @@ _SUMMARY_LABELS = (
     ("finance", "Finance legacy-field matches", "finance legacy fields"),
     ("canonical", "Canonical containment endpoint violations", "canonical containment violations"),
     ("auth", "Auth endpoint containment violations", "auth endpoint containment violations"),
+    ("fetch", "Network request ownership violations", "network request ownership violations"),
+    ("unit", "Default-'ea' unit violations", "default 'ea' unit violations"),
 )
 
 
@@ -114,25 +135,29 @@ def _raise(error: OSError) -> None:
 
 
 def read_sources(root: Path) -> dict[str, str]:
-    """Read every file under the scan root. Any gap raises: a partial scan cannot pass."""
+    """Read every text file under core/ui. Any gap raises: a partial scan cannot pass."""
     scan_root = root / _SCAN_ROOT
     if not scan_root.is_dir():
         raise RuntimeError(f"source folder not found: {scan_root}")
+    if not (root / _APP_ENTRY).is_file():
+        raise RuntimeError(f"source file not found: {root / _APP_ENTRY}")
 
     sources: dict[str, str] = {}
-    for folder, subfolders, files in os.walk(scan_root, onerror=_raise):
+    for folder, subfolders, files in os.walk(root / _UI_ROOT, onerror=_raise):
         for name in subfolders:
             if os.path.islink(os.path.join(folder, name)):
                 raise RuntimeError(f"linked folder is not scanned: {os.path.join(folder, name)}")
         for name in files:
             path = Path(folder, name)
             key = path.relative_to(root).as_posix()
+            if not key.startswith(_SCAN_ROOT + "/") and path.suffix.lower() in _IMAGE_SUFFIXES:
+                continue
             try:
                 sources[key] = path.read_text(encoding="utf-8-sig")
             except UnicodeDecodeError as error:
                 raise RuntimeError(f"source is not UTF-8: {key}") from error
 
-    if not sources:
+    if not any(key.startswith(_SCAN_ROOT + "/") for key in sources):
         raise RuntimeError(f"no source files found in: {scan_root}")
     return dict(sorted(sources.items()))
 
@@ -151,16 +176,56 @@ def _block(hits: list[tuple[str, int, str]]) -> list[str]:
     return ["```text", *(f"{path}:{number}:{line}" for path, number, line in hits), "```", ""]
 
 
+def _is_ad_hoc_fetch(path: str, line: str) -> bool:
+    if path == _APP_ENTRY:
+        line = line.replace(_EULA_FETCH, "")
+    return re.search(_FETCH_CALL, line) is not None
+
+
+def _ownership_and_unit_rules(sources: Mapping[str, str]) -> list[tuple[str, str, list]]:
+    """Return (report title, summary group, matches) for the rules that depend on file location."""
+    cards = {path: text for path, text in sources.items() if path.startswith(_CARDS_FOLDER)}
+    ad_hoc = sorted(
+        (path, number, line)
+        for path, text in sources.items()
+        if path not in _FETCH_OWNERS
+        for number, line in enumerate(text.splitlines(), 1)
+        if _is_ad_hoc_fetch(path, line)
+    )
+    return [
+        ("Direct fetch calls outside the API client and token wrapper", "fetch", ad_hoc),
+        (
+            "window.fetch used outside the token wrapper",
+            "fetch",
+            _find(sources, re.compile(_WINDOW_FETCH).search, {_TOKEN_WRAPPER}),
+        ),
+        ("Legacy route /app/inventory/run found", "endpoints", _find(sources, re.compile(_LEGACY_RUN_ROUTE).search)),
+        ("Default 'ea' unit found in cards", "unit", _find(cards, re.compile(_DEFAULT_EA_UNIT).search)),
+    ]
+
+
 def build_report(sources: Mapping[str, str], root: str, timestamp: str) -> tuple[list[str], dict[str, int]]:
-    """Return the report lines and the violation count for each summary group."""
-    # The containment component takes the complete snapshot, before any exclusion.
-    auth_lines, auth_failures = containment_section(sources)
+    """Return the report lines and the violation count for each summary group.
+
+    Keys are repository-relative paths. The snapshot covers core/ui; the pattern and
+    endpoint containment rules read only core/ui/js.
+    """
+    sources = {name.replace("\\", "/").removeprefix("./"): text for name, text in sources.items()}
+    scripts = {path: text for path, text in sources.items() if path.startswith(_SCAN_ROOT + "/")}
+    entry_keys = {
+        path: text for path, text in sources.items() if path == _APP_ENTRY or path.startswith(_ENTRY_KEY_FOLDERS)
+    }
+    # The containment component takes the complete script snapshot, before any exclusion.
+    auth_lines, auth_failures = containment_section(scripts)
     counts = {group: 0 for group, _, _ in _SUMMARY_LABELS}
     counts["auth"] = auth_failures
 
     findings: list[str] = []
     for title, group, pattern, excluded in _PATTERN_RULES:
-        hits = _find(sources, re.compile(pattern).search, excluded)
+        hits = _find(scripts, re.compile(pattern).search, excluded)
+        if group == "payload":
+            # One finding per line, whichever pattern saw it.
+            hits = sorted(set(hits) | set(_find(entry_keys, re.compile(_ENTRY_KEY_PATTERN).search)))
         counts[group] += len(hits)
         findings.extend([f"## {title} ({len(hits)})", ""])
         findings.extend(_block(hits) if hits else ["No matches.", ""])
@@ -168,7 +233,7 @@ def build_report(sources: Mapping[str, str], root: str, timestamp: str) -> tuple
     findings.extend(["## Canonical endpoint containment check", ""])
     for endpoint in _CANONICAL_ENDPOINTS:
         quoted = (f"'{endpoint}'", f'"{endpoint}"')
-        hits = _find(sources, lambda line: any(text in line for text in quoted))
+        hits = _find(scripts, lambda line: any(text in line for text in quoted))
         findings.extend([f"""### ["\\']{endpoint}["\\'] ({len(hits)} matches)""", ""])
         if not hits:
             findings.extend(["No matches found.", ""])
@@ -187,6 +252,15 @@ def build_report(sources: Mapping[str, str], root: str, timestamp: str) -> tuple
             )
         findings.extend(_block(outside or hits))
 
+    for title, group, hits in _ownership_and_unit_rules(sources):
+        counts[group] += len(hits)
+        findings.extend([f"## {title} ({len(hits)})", ""])
+        findings.extend(_block(hits) if hits else ["No matches.", ""])
+
+    notes = _find(sources, re.compile(_CONVERSION_NOTE).search)
+    findings.extend([f"## Conversion signatures, informational only ({len(notes)})", ""])
+    findings.extend(_block(notes) if notes else ["No matches.", ""])
+
     status = "FAIL" if any(counts.values()) else "PASS"
     report = [
         "# UI Contract Audit Report",
@@ -202,6 +276,12 @@ def build_report(sources: Mapping[str, str], root: str, timestamp: str) -> tuple
         *(f"{title}: {pattern}" for title, _, pattern, _ in _PATTERN_RULES),
         f"Canonical endpoint containment (exact quoted string): {' '.join(_CANONICAL_ENDPOINTS)}",
         f"Auth endpoint containment (exact quoted string): {' '.join(_AUTH_ENDPOINTS)}",
+        f"Payload keys also checked in app.js, js/cards and js/api: {_ENTRY_KEY_PATTERN}",
+        f"Direct fetch outside api.js and token.js: {_FETCH_CALL}",
+        f"window.fetch outside token.js: {_WINDOW_FETCH}",
+        f"Legacy route: {_LEGACY_RUN_ROUTE}",
+        f"Default 'ea' unit in js/cards: {_DEFAULT_EA_UNIT}",
+        f"Conversion signatures (informational): {_CONVERSION_NOTE}",
         "```",
         "",
         "## Guard Scope Notes",
@@ -212,12 +292,17 @@ def build_report(sources: Mapping[str, str], root: str, timestamp: str) -> tuple
         "`utils/measurement.js`, `cards/inventory.js` and `cards/recipes.js`; new matches elsewhere fail the audit.",
         "- Auth endpoint checks require `/auth/*` strings to live in `core/ui/js/auth.js`, keeping auth UI "
         "screens behind the small auth client instead of ad hoc endpoints.",
+        "- Network request, legacy route and conversion-signature checks read every text file under "
+        "`core/ui`. The other endpoint, payload-key, multiplier and finance checks read `core/ui/js`; "
+        "the payload-key check also reads `core/ui/app.js`.",
+        f"- The only allowed direct fetch in `app.js` is the exact call `{_EULA_FETCH}`.",
         "",
         *findings,
         *auth_lines,
         "## Summary",
         "",
         *(f"- {label}: {counts[group]}" for group, label, _ in _SUMMARY_LABELS),
+        f"- Conversion signature notes (informational, not a failure): {len(notes)}",
         f"- Final result: **{status}**",
     ]
     return report, counts
