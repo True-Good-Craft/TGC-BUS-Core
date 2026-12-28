@@ -3,6 +3,12 @@
 *.bat text eol=crlf
 *.sh text eol=lf
 
+# Collected licence texts are matched by hash: keep the upstream bytes.
+scripts/notice_sources/** -text -whitespace
+# Upstream OpenSSL uses seven equals signs under the Authors heading.
+scripts/notice_sources/openssl/openssl-3.0.13__AUTHORS.md conflict-marker-size=12
+scripts/notice_sources/shared/openssl-4.0.1__AUTHORS.md conflict-marker-size=12
+
 # Do NOT LFS-track the official brand PNGs
 Flat-Dark.png -filter -diff -merge -text
 Glow-Hero.png -filter -diff -merge -text

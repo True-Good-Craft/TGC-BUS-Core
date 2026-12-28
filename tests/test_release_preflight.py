@@ -46,6 +46,12 @@ COPIED = (
     "scripts/validate_version_governance.py",
     "scripts/sync_version.py",
     "scripts/refresh_locks.py",
+    "scripts/collect_windows_notices.py",
+    "scripts/windows_notice_sources.json",
+    *sorted(
+        path.relative_to(REPO_ROOT).as_posix()
+        for path in (REPO_ROOT / "scripts" / "notice_sources").rglob("*") if path.is_file()
+    ),
     *sorted(path.name for path in REPO_ROOT.glob("requirements*.txt")),
 )
 UNRELEASED = "# Changelog\n\n## [Unreleased]\n\n"
@@ -376,6 +382,38 @@ def test_stale_mirrors_and_locks_block_signed_builds(repo, relative, old, new, m
     code, output, _ = repo.preflight("release")
 
     assert code == 1 and message in output, output
+
+
+def _alter_a_notice_text(repo):
+    path = sorted((repo.root / "scripts" / "notice_sources" / "openssl").iterdir())[0]
+    path.write_bytes(path.read_bytes() + b"edited\n")
+    repo.commit("alter a notice text")
+
+
+def test_a_stale_notice_input_stops_a_signed_build_before_anything_else(repo):
+    _alter_a_notice_text(repo)
+
+    code, output, evidence = repo.preflight("release")
+
+    assert code == 1 and evidence is None, output
+    assert "Third-party notice inputs:" in output and "openssl: mismatched" in output
+
+
+def test_a_stale_notice_input_only_warns_an_unsigned_build(repo):
+    _alter_a_notice_text(repo)
+
+    code, output, evidence = repo.preflight("unsigned")
+
+    assert code == 0, output
+    assert any("openssl: mismatched" in warning for warning in evidence["warnings"])
+
+
+def test_unconfirmed_notice_evidence_is_reported_without_blocking(repo):
+    code, output, evidence = repo.preflight("release")
+
+    assert code == 0, output
+    assert "[WARN] Notice evidence not confirmed, xz:" in output
+    assert any("Rust standard library" in warning for warning in evidence["warnings"])
 
 
 def test_a_missing_check_script_is_not_skipped(repo):

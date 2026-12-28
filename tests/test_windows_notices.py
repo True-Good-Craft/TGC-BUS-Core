@@ -94,8 +94,15 @@ class Build:
             ("namespace", "-", "PYMODULE"),
         ]
 
+    unconfirmed: list[dict] = []
+
+    def write_sources(self) -> None:
+        _write(self.sources, json.dumps({
+            "components": self.rules, "unconfirmed": self.unconfirmed, "unresolved_provenance": ["images"],
+        }))
+
     def run(self, out: Path, mode: str = "release") -> int:
-        _write(self.sources, json.dumps({"components": self.rules, "unresolved_provenance": ["images"]}))
+        self.write_sources()
         _write(self.build / "PKG-00.toc", repr(("pkg", {"PYZ": False}, self.rows[:1], True)))
         _write(self.build / "PYZ-00.toc", repr(("pyz", self.rows[1:])))
         return notices.main([
@@ -249,16 +256,152 @@ def test_missing_build_tables_and_a_used_output_folder_fail(build, tmp_path):
         notices.read_shipped(build.build)
 
 
+# --- Shared texts, source readiness and the tracked inputs -------------------------
+
+
+def test_shared_texts_keep_every_owner_and_unconfirmed_items_stay_visible(build, tmp_path, capsys):
+    build.unconfirmed = [
+        {"component": "openssl", "detail": "version taken from a build input"},
+        {"component": "not-shipped", "detail": "must not appear"},
+    ]
+    first = build.rules[1]["supplied"][0]
+    first["label"] = "crate-a-1.0__LICENSE"
+    build.rules[1]["supplied"].append({**first, "label": "crate-b-2.0__LICENSE"})
+    build.rules[1]["upstream_version"] = "3.0.13"
+    out = tmp_path / "notices"
+
+    assert build.run(out) == 0
+
+    manifest = _manifest(out)
+    openssl = {c["name"]: c for c in manifest["components"]}["openssl"]
+    assert openssl["files"] == [{
+        "path": "openssl/crate-a-1.0__LICENSE", "sha256": first["sha256"],
+        "sources": ["crate-a-1.0__LICENSE", "crate-b-2.0__LICENSE"],
+    }]
+    assert openssl["upstream_version"] == "3.0.13" and openssl["origins"] == ["synthetic"]
+    assert manifest["complete"] is True
+    assert manifest["unconfirmed"] == [{"component": "openssl", "detail": "version taken from a build input"}]
+    index = (out / "NOTICES.md").read_text(encoding="utf-8")
+    assert "openssl/crate-a-1.0__LICENSE: crate-a-1.0__LICENSE, crate-b-2.0__LICENSE" in index
+    assert "## Unconfirmed evidence" in index and "| OpenSSL | 3.0.13 |" in index
+    assert "1 unconfirmed item(s)" in capsys.readouterr().out
+
+
+def test_a_supplied_path_outside_the_sources_folder_is_refused(build, tmp_path, capsys):
+    _write(build.root / "outside.txt", SUPPLIED)
+    build.rules[1]["supplied"][0]["path"] = "../outside.txt"
+
+    assert build.run(tmp_path / "release") == 1
+    assert "outside the sources folder" in capsys.readouterr().out
+
+
+def _check(build, capsys) -> tuple[int, str]:
+    build.write_sources()
+    code = notices.main([
+        "--check-sources", "--sources", str(build.sources), "--lock", str(build.lock),
+        "--python-base", str(build.python), "--python-version", "3.11.9",
+    ])
+    return code, capsys.readouterr().out
+
+
+def _files(path: Path) -> set[str]:
+    return {p.relative_to(path).as_posix() for p in path.rglob("*")}
+
+
+def test_the_source_check_passes_without_a_build_and_writes_nothing(build, tmp_path, capsys):
+    build.unconfirmed = [{"component": "openssl", "detail": "not proven"}]
+    build.write_sources()
+    before = _files(tmp_path)
+
+    code, output = _check(build, capsys)
+
+    assert code == 0, output
+    assert "unconfirmed: openssl: not proven" in output and "Only a finished build" in output
+    assert _files(tmp_path) == before and not build.build.exists()
+
+
+def _lock_lacks_the_distribution(build):
+    build.rules.append({"id": "beta-compiled", "name": "beta", "distributions": ["beta"], "supplied": []})
+
+
+def _locked_distribution_has_no_text(build):
+    build.rules.append({"id": "alpha-compiled", "name": "alpha", "distributions": ["alpha"], "supplied": []})
+
+
+def _text_is_for_an_older_pin(build):
+    _locked_distribution_has_no_text(build)
+    build.rules[-1]["supplied"] = [{**build.rules[1]["supplied"][0], "for_version": "0.9"}]
+
+
+@pytest.mark.parametrize(
+    ("damage", "line"),
+    [
+        (_no_supplied_text, "openssl: missing: no notice text"),
+        (_supplied_for_other_version, "openssl: mismatched:"),
+        (_supplied_altered, "openssl: mismatched:"),
+        (_lock_lacks_the_distribution, "beta-compiled: missing: the build lock does not pin beta"),
+        (_locked_distribution_has_no_text, "alpha-compiled: missing: no notice text"),
+        (_text_is_for_an_older_pin, "was supplied for 0.9, the build uses 1.0"),
+    ],
+)
+def test_the_source_check_names_missing_and_stale_inputs(build, capsys, damage, line):
+    damage(build)
+
+    code, output = _check(build, capsys)
+
+    assert code == 1 and line in output, output
+
+
+def test_the_interpreter_sections_are_checked_on_windows(build, capsys):
+    _marker_absent(build)
+
+    code, output = _check(build, capsys)
+
+    assert ("bzip2: missing:" in output) is (notices.sys.platform == "win32")
+    assert code == (1 if notices.sys.platform == "win32" else 0)
+
+
+def _tracked_sources() -> dict:
+    return json.loads((REPO_ROOT / "scripts" / "windows_notice_sources.json").read_text(encoding="utf-8"))
+
+
 def test_the_tracked_sources_file_is_usable():
-    sources = json.loads((REPO_ROOT / "scripts" / "windows_notice_sources.json").read_text(encoding="utf-8"))
+    sources = _tracked_sources()
     identifiers = [rule["id"] for rule in sources["components"]]
+    used = set()
 
     assert len(identifiers) == len(set(identifiers))
     for rule in sources["components"]:
         assert rule["name"] and (rule.get("files") or rule.get("distributions") or rule.get("tool"))
+        labels = [supplied["label"] for supplied in rule.get("supplied", [])]
+        assert len(labels) == len(set(labels))
         for supplied in rule.get("supplied", []):
-            data = (REPO_ROOT / "scripts" / supplied["path"]).read_bytes()
-            assert hashlib.sha256(data).hexdigest() == supplied["sha256"] and supplied["origin"]
+            path = REPO_ROOT / "scripts" / supplied["path"]
+            assert supplied["path"].startswith("notice_sources/") and ".." not in supplied["path"]
+            assert hashlib.sha256(path.read_bytes()).hexdigest() == supplied["sha256"]
+            assert supplied["origin"].startswith("https://")
+            used.add(path)
+    assert {item["component"] for item in sources["unconfirmed"]} <= set(identifiers)
+    assert used == {p for p in (REPO_ROOT / "scripts" / "notice_sources").rglob("*") if p.is_file()}
+
+
+def test_the_tracked_texts_match_the_lock_and_keep_the_two_openssl_apart():
+    rules = {rule["id"]: rule for rule in _tracked_sources()["components"]}
+    locked = notices._locked_versions(REPO_ROOT / "requirements-windows.lock.txt")
+
+    for distribution in ("cryptography", "pydantic-core"):
+        supplied = rules[f"{distribution}-compiled"]["supplied"]
+        assert {item["for_version"] for item in supplied} == {locked[distribution]}
+        assert any(item["label"].startswith("rust-std-") for item in supplied)
+    assert {item["label"].split("__")[0] for item in rules["openssl"]["supplied"]} == {"openssl-3.0.13"}
+    assert "openssl-4.0.1__LICENSE.txt" in {item["label"] for item in rules["cryptography-compiled"]["supplied"]}
+    assert rules["openssl"]["upstream_version"] == "3.0.13"
+
+
+def test_the_collected_texts_are_exempt_from_line_ending_conversion():
+    attributes = (REPO_ROOT / ".gitattributes").read_text(encoding="utf-8")
+
+    assert "scripts/notice_sources/** -text" in attributes
 
 
 # --- The ZIP ----------------------------------------------------------------------

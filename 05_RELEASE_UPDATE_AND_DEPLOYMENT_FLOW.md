@@ -84,6 +84,7 @@ Release-mirror publication is not atomic: the versioned R2 release asset is uplo
 | No usable trace base, or the change trace against it fails | Warns | Refuses |
 | Version governance, `sync_version.py check` or `refresh_locks.py check` fails | Gate only: fails | Refuses |
 | `v<VERSION>` tag at another commit; no single `[VERSION]` changelog section; entries under `[Unreleased]` | Not checked | Refuses |
+| A [third-party notice](#third-party-notices) input is missing, altered or for another version | Warns | Refuses |
 
 The trace base is the highest numeric stable `vX.Y.Z` tag below `VERSION`, and it must be a strict ancestor of `HEAD`. If there is no such tag, or it is not an ancestor, pass `-TraceBase <revision>` to either script. A first release needs it. An explicit base that cannot be used is refused in every mode.
 
@@ -185,7 +186,7 @@ This is the order of owner decisions and operator actions for a Windows release.
 | 3 | The owner decides whether to preserve or discard the current `dist/`. Preserve is the default. | The decision, recorded before running. |
 | 4 | The owner approves package index access for the gate. | The approval. |
 | 5 | The owner approves release mode, which includes certificate and timestamp access. Run `scripts\release-check.ps1 -Release`. | `[INFO] Source commit`, `[INFO] Trace base`, `[INFO] Canonical VERSION`, and `[INFO] Preserved prior dist/ at` if outputs existed. Any `[BLOCKED]` or `[UNKNOWN]` line stops the run before anything is installed. |
-| 6 | Watch the checks that run before signing. | `[PASS] Launch smoke (unsigned-versioned)` and, from the [notice collection](#third-party-notices), `[NOTICES] ... (complete)`. Nothing is signed yet. |
+| 6 | Watch the checks that run before signing. | `[PASS] Launch smoke (unsigned-versioned)` and, from the [notice collection](#third-party-notices), `[NOTICES] ... (required inputs present; ...)`. Read the unconfirmed items in `build/notices/NOTICES.md`. Nothing is signed yet. |
 | 7 | **Signing.** After `[INFO] Signing versioned EXE`, respond to any prompt from the certificate provider. If it fails or you are unsure, stop. | Nothing is retried automatically. |
 | 8 | Watch the checks on the signed file. | `[PASS] Launch smoke (signed-versioned)`, ZIP verification with SHA-256, `[PASS] Signature verified`, `[PASS] Bundle complete`, `[PASS] Release check passed`. |
 | 9 | Keep the ZIP, its [build record](#build-record) and the [gate receipt](#gate-receipt-and-handoff). `dist/BUS-Core.exe` stays unsigned and is not distributed. | `[INFO] Build record written` and `[INFO] Release gate receipt written`. The record's commit matches step 2, `signed` is true, and it lists the ZIP SHA-256. |
@@ -207,9 +208,13 @@ With `-Bundle` or `-Release`, `scripts/collect_windows_notices.py` runs after th
 
 A signed build stops with `[FAIL] Third-party notices are incomplete` when a required text is missing, altered or for another version, or a packed file cannot be attributed. Each problem is listed on a `[NOTICES]` line. An unsigned build continues and marks the folder incomplete.
 
-To supply a missing text, put the upstream file unchanged under `scripts/` and add its `path`, `sha256`, `for_version` and `origin` to that component's `supplied` list. `for_version` is the Python version for runtime libraries and the package version for `cryptography` and `pydantic-core`. Do not write or summarise licence text.
+To supply a text, put the upstream file unchanged under `scripts/notice_sources/` and add its `path`, `label`, `sha256`, `for_version` and `origin` to that component's `supplied` list. `for_version` is the Python version for runtime libraries and the package version for `cryptography` and `pydantic-core`; `upstream_version` on a runtime library is that library's own version. Do not write or summarise licence text. `.gitattributes` keeps these files byte for byte.
 
-**Current state:** no supplied texts are recorded, so a signed build stops at this step until they are. The source preflight does not report this early.
+The [source preflight](#source-preflight) and plan mode check the same inputs first, without a build: the hash of each file, its version against the interpreter and the build lock, the interpreter's `LICENSE.txt` sections, and UPX if it is on PATH. `python -B scripts/collect_windows_notices.py --check-sources` runs that check alone. It cannot know what a build will pack, so the check of the finished build decides.
+
+**Unconfirmed evidence** is listed under `unconfirmed` in the sources file, printed as warnings by the preflight and written into `NOTICES.md` and `MANIFEST.json`. It does not stop a build. It covers the XZ version taken from CPython's build input, the libmpdec notice taken from a source header, what the Rust standard library links in, crates without a version tag, the ICU4X tag mapping and three crates with an absent licence text. Accept or close these before a release.
+
+**Not confirmed by any build yet:** no build of this tree has run the collector. Run against the tables of an earlier build, it found every required input; that build packed different project code.
 
 ### After a failure
 

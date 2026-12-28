@@ -7,6 +7,10 @@ each packed file, and copies that component's locally installed or supplied
 licence and notice files byte for byte into a new folder. It works offline and
 writes only that folder. It reports what it cannot find; it never writes or
 infers licence text, and a complete result is not a legal conclusion.
+
+``--check-sources`` needs no build: it checks the supplied texts against the
+interpreter and the build lock, so a missing or stale input shows before the
+build. The check of the finished build stays the authority on what shipped.
 """
 
 from __future__ import annotations
@@ -187,6 +191,95 @@ def _notice_documents(dist: Distribution, collection: Collection) -> list[tuple[
     return documents
 
 
+def _expected_version(rule: dict, *, locked: dict[str, str], python_version: str, upx_available: bool) -> set[str]:
+    """The versions a build from this interpreter and lock would ask this rule for."""
+    versions = set()
+    if rule.get("files"):
+        versions.add(python_version)
+    versions.update(locked[name] for name in rule.get("distributions", []) if name in locked)
+    if rule.get("tool") and upx_available:
+        versions.add(python_version)
+    return versions
+
+
+def _supplied_documents(
+    rule: dict, versions: set[str], folder: Path, collection: Collection
+) -> tuple[list[tuple[str, bytes]], list[str]]:
+    """The supplied texts usable for these versions, and where each came from."""
+    identifier = rule["id"]
+    documents, origins = [], []
+    for supplied in rule.get("supplied", []):
+        label = supplied.get("path", "")
+        if supplied.get("for_version") not in versions:
+            collection.problem(identifier, "mismatched",
+                               f"{label} was supplied for {supplied.get('for_version')}, "
+                               f"the build uses {', '.join(sorted(versions))}")
+            continue
+        if _relative(folder / label, folder) is None:
+            collection.problem(identifier, "mismatched", f"{label} is outside the sources folder")
+            continue
+        try:
+            data = (folder / label).read_bytes()
+        except OSError:
+            collection.problem(identifier, "missing", f"supplied file {label} is absent")
+            continue
+        if _sha256(data) != str(supplied.get("sha256", "")).lower() or not supplied.get("origin"):
+            collection.problem(identifier, "mismatched", f"{label} lacks its recorded hash or origin")
+            continue
+        documents.append((supplied.get("label") or PurePosixPath(label).name, data))
+        origins.append(supplied["origin"])
+    return documents, origins
+
+
+def check_sources(
+    *,
+    sources_path: Path,
+    lock_path: Path,
+    python_version: str,
+    upx_available: bool,
+    python_base: Path | None,
+) -> tuple[list[dict], list[dict]]:
+    """Problems and unconfirmed items visible before a build, without writing anything.
+
+    python_base is None where the interpreter is not a Windows installation, whose
+    LICENSE.txt is the only one that carries the sections rules refer to.
+    """
+    try:
+        sources = json.loads(sources_path.read_text(encoding="utf-8"))
+        rules = sources["components"]
+        locked = _locked_versions(lock_path)
+    except (OSError, ValueError, KeyError) as exc:
+        raise NoticeError(f"Cannot read the notice sources or lock file: {exc}") from exc
+
+    collection = Collection()
+    cpython_text = b""
+    if python_base is not None:
+        try:
+            cpython_text = (python_base / "LICENSE.txt").read_bytes()
+        except OSError:
+            collection.problem("cpython", "missing", "LICENSE.txt is absent from the Python installation")
+    checked = set()
+    for rule in rules:
+        versions = _expected_version(rule, locked=locked, python_version=python_version,
+                                     upx_available=upx_available)
+        if not versions:
+            for name in rule.get("distributions", []):
+                collection.problem(rule["id"], "missing", f"the build lock does not pin {name}")
+            continue
+        checked.add(rule["id"])
+        marker = rule.get("cpython_marker")
+        if marker:
+            if cpython_text and marker.encode() not in cpython_text:
+                collection.problem(rule["id"], "missing", f"the Python LICENSE.txt has no '{marker}' section")
+            continue
+        found = len(collection.problems)
+        documents, _ = _supplied_documents(rule, versions, sources_path.parent, collection)
+        if not documents and len(collection.problems) == found:
+            collection.problem(rule["id"], "missing", f"no notice text supplied for {rule['name']}")
+    unconfirmed = [item for item in sources.get("unconfirmed", []) if item["component"] in checked]
+    return collection.problems, unconfirmed
+
+
 def _attribute(rows, *, root, build_dir, site_dirs, python_base, owners, rules, collection):
     """Which distributions and which rule components the packed files come from."""
     shipped: dict[str, Distribution] = {}
@@ -319,6 +412,8 @@ def collect(
         if not versions:
             continue
         entry = {"name": identifier, "title": rule["name"], "kind": "component", "files": []}
+        if rule.get("upstream_version"):
+            entry["upstream_version"] = rule["upstream_version"]
         marker = rule.get("cpython_marker")
         if marker:
             if marker.encode() in cpython_text:
@@ -326,24 +421,9 @@ def collect(
             else:
                 collection.problem(identifier, "missing", f"the Python LICENSE.txt has no '{marker}' section")
         else:
-            documents = []
-            for supplied in rule.get("supplied", []):
-                label = supplied.get("path", "")
-                if supplied.get("for_version") not in versions:
-                    collection.problem(identifier, "mismatched",
-                                       f"{label} was supplied for {supplied.get('for_version')}, "
-                                       f"the build uses {', '.join(sorted(versions))}")
-                    continue
-                try:
-                    data = (sources_path.parent / label).read_bytes()
-                except OSError:
-                    collection.problem(identifier, "missing", f"supplied file {label} is absent")
-                    continue
-                if _sha256(data) != str(supplied.get("sha256", "")).lower() or not supplied.get("origin"):
-                    collection.problem(identifier, "mismatched", f"{label} lacks its recorded hash or origin")
-                    continue
-                documents.append((PurePosixPath(label).name, data))
-                entry.setdefault("origins", []).append(supplied["origin"])
+            documents, origins = _supplied_documents(rule, versions, sources_path.parent, collection)
+            if origins:
+                entry["origins"] = sorted(set(origins))
             entry["files"] = collection.add(_safe(identifier), documents)
             if not entry["files"]:
                 collection.problem(identifier, "missing", f"no notice text supplied for {rule['name']}")
@@ -357,6 +437,8 @@ def collect(
         "not_in_build_lock": sorted(not_locked),
         "problems": sorted(collection.problems, key=lambda p: (p["component"], p["kind"], p["detail"])),
         "unresolved_provenance": sources.get("unresolved_provenance", []),
+        "unconfirmed": [item for item in sources.get("unconfirmed", [])
+                        if item["component"] in {c["name"] for c in collection.components}],
     }
     return manifest, collection.files
 
@@ -376,9 +458,15 @@ def render_index(manifest: dict) -> str:
         name = component.get("title", component["name"])
         if component.get("vendored_in"):
             name = f"{name} (vendored in {component['vendored_in']})"
-        lines.append(f"| {name} | {component.get('version', '')} | "
+        version = component.get("version") or component.get("upstream_version", "")
+        lines.append(f"| {name} | {version} | "
                      f"{(component.get('declared_licence') or '').replace('|', '/')} | {texts} |")
+    collected = [c for c in manifest["components"] if c["kind"] == "component" and c["files"]]
+    if collected:
+        lines += ["", "## What each collected text belongs to", ""]
+        lines += [f"- {item['path']}: {', '.join(item['sources'])}" for c in collected for item in c["files"]]
     for title, entries in (
+        ("Unconfirmed evidence", [f"{u['component']}: {u['detail']}" for u in manifest["unconfirmed"]]),
         ("Shipped but not pinned by the build lock", manifest["not_in_build_lock"]),
         ("Unresolved provenance", manifest["unresolved_provenance"]),
         ("Missing or mismatched evidence",
@@ -404,9 +492,11 @@ def write(out: Path, manifest: dict, files: dict[str, bytes]) -> None:
 def _parser() -> argparse.ArgumentParser:
     root = Path(__file__).resolve().parents[1]
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--build-dir", type=Path, required=True, help="PyInstaller work folder, such as build/BUS-Core")
-    parser.add_argument("--out", type=Path, required=True, help="new or empty folder for the notices")
-    parser.add_argument("--mode", choices=("release", "unsigned"), required=True)
+    parser.add_argument("--check-sources", action="store_true",
+                        help="check the supplied texts without a build; reads only")
+    parser.add_argument("--build-dir", type=Path, help="PyInstaller work folder, such as build/BUS-Core")
+    parser.add_argument("--out", type=Path, help="new or empty folder for the notices")
+    parser.add_argument("--mode", choices=("release", "unsigned"))
     parser.add_argument("--root", type=Path, default=root)
     parser.add_argument("--sources", type=Path, default=root / "scripts" / "windows_notice_sources.json")
     parser.add_argument("--lock", type=Path, default=root / "requirements-windows.lock.txt")
@@ -416,8 +506,35 @@ def _parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _check(args: argparse.Namespace) -> int:
+    try:
+        problems, unconfirmed = check_sources(
+            sources_path=args.sources, lock_path=args.lock, python_version=args.python_version,
+            upx_available=shutil.which("upx") is not None,
+            python_base=args.python_base if sys.platform == "win32" else None,
+        )
+    except NoticeError as exc:
+        print(f"[FAIL] {exc}")
+        return 2
+    for item in unconfirmed:
+        print(f"[NOTICES] unconfirmed: {item['component']}: {item['detail']}")
+    for problem in problems:
+        print(f"[NOTICES] {problem['component']}: {problem['kind']}: {problem['detail']}")
+    if problems:
+        print(f"[FAIL] {len(problems)} notice input(s) would stop a signed bundle. "
+              "Fix scripts/windows_notice_sources.json or the texts it names.")
+        return 1
+    print("[NOTICES] Supplied inputs are present and match. Only a finished build shows what ships.")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
-    args = _parser().parse_args(argv)
+    parser = _parser()
+    args = parser.parse_args(argv)
+    if args.check_sources:
+        return _check(args)
+    if not (args.build_dir and args.out and args.mode):
+        parser.error("--build-dir, --out and --mode are required unless --check-sources is given")
     site_dirs = args.site_packages or sorted({Path(sysconfig.get_paths()[key]) for key in ("purelib", "platlib")})
     try:
         manifest, files = collect(
@@ -437,7 +554,9 @@ def main(argv: list[str] | None = None) -> int:
     except (NoticeError, OSError) as exc:
         print(f"[FAIL] {exc}")
         return 1
-    state = "complete" if manifest["complete"] else "INCOMPLETE, unsigned build only"
+    state = "required inputs present" if manifest["complete"] else "INCOMPLETE, unsigned build only"
+    if manifest["unconfirmed"]:
+        state += f"; {len(manifest['unconfirmed'])} unconfirmed item(s), listed in {INDEX_NAME}"
     print(f"[NOTICES] {len(manifest['components'])} components, {len(files)} files ({state}).")
     return 0
 

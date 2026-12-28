@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Echo C2 notice texts and early check (1.4.4.57)
+- Added the upstream licence and notice texts for the code that ships without package metadata: the runtime's OpenSSL, SQLite, Expat, zlib, libmpdec and XZ, OpenSSL 4.0.1 and the Rust crates and standard library inside `cryptography` and `pydantic-core`. They are under `scripts/notice_sources/`, byte for byte, with hashes and origins.
+- The source preflight and plan mode now check those inputs without a build. Unconfirmed evidence is listed, not hidden. The check of the finished build is unchanged and no build has run yet. Public version 1.4.4 is unchanged. Internal revision advanced from `1.4.4.56` to `1.4.4.57`.
+
 ### Echo C2 image metadata and credit (1.4.4.56)
 - Removed the design-tool text metadata, which carried account identifiers, from seven sidebar icons. Image data, size, density and transparency are unchanged. Earlier releases and Git history still hold the old files.
 - Added the artwork credit to the maintainer notice. Public version 1.4.4 is unchanged. Internal revision advanced from `1.4.4.55` to `1.4.4.56`.

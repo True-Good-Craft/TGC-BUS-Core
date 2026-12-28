@@ -53,7 +53,7 @@ This plan documents **business invariants and API contracts** covered by the sui
 | Backup export/restore round-trip | `tests/backup/test_export.py`, `tests/backup/test_restore.py`, `tests/backup/test_smoke_backup_restore.py` |
 | 1.4.2 to 1.4.4 database: current startup, item query and backup/restore keep schema and rows (synthetic, release-derived) | `tests/test_release_upgrade_restore.py` |
 | Pre-0.12.0 database gains `items.is_archived` at startup, keeping rows and later flag values | `tests/test_item_archived_upgrade.py` |
-| Windows third-party notices: shipped components only, unchanged texts, release stop on missing evidence, ZIP checks (synthetic) | `tests/test_windows_notices.py` |
+| Windows third-party notices: shipped components only, unchanged texts, release stop on missing evidence, ZIP checks (synthetic); early source check and tracked texts | `tests/test_windows_notices.py`, `tests/test_release_preflight.py` |
 | UI images carry no text metadata and keep their credit | `tests/test_ui_asset_metadata.py` |
 | Contacts API behavior | `tests/test_contacts.py` |
 | No plugin routes or startup discovery, including a discoverable test plugin | `tests/test_openapi_hygiene.py` |
