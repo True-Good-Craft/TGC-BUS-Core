@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Echo E08 repository governance (1.4.4.63)
+- Established branch, worktree and pull request lifecycle rules with separate publication approval.
+- Documented when complete CI results on the reviewed revision satisfy full-suite verification for documentation and CI wiring.
+
 ### Echo CI UI contract audit (1.4.4.62)
 - CI now runs `scripts/ui_contract_audit.py` once per workflow run, in the Linux job before dependencies and tests. Findings, or an audit that cannot run, fail that job. The report is not uploaded.
 - Triggers, permissions, job names, tests, release and publication are unchanged. No application behavior changed. Public version 1.4.4 is unchanged. Internal revision advanced from `1.4.4.61` to `1.4.4.62`.

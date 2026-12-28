@@ -92,6 +92,14 @@ From the repository root, use `python scripts/select_tests.py --worktree` for st
 - The small source-to-test map covers selected local components. Unknown paths, missing test targets and critical paths default to the full suite. An empty or invalid input fails without a recommendation. Test categories are advisory.
 - Commands are argument lists. Review them and any additional screen, security, smoke or release checks before running. No local plan replaces CI.
 
+### Evidence for documentation and CI wiring
+
+Name the affected behavior and exact local checks in the assignment. Run relevant assertions and governance checks locally. For a document link, verify its target. For CI wiring, check the changed step, failure handling and actual workflow consumers. Avoid rerunning an entire validator module when only one case reads the changed input.
+
+The selector floor still applies. For a comparison limited to documentation or test/check wiring in `ci.yml` or `governance-guard.yml` and their wiring tests, both completed green Linux and Windows CI jobs may satisfy the T3 full-pytest obligation before merge. Permit only accompanying changelog and internal revision bookkeeping. Require proof that both jobs executed the full suite on the exact reviewed SHA. Record the SHA, run links, results and skips. A reviewed merge result must match the current head and base. A governance workflow edit also requires its own passing run.
+
+Do not count cancelled, partial, skipped-suite, stale or unrelated runs. Recheck after changes. No exception for changes to triggers, permissions, secrets, dependencies, locks, application code, tooling logic, publication or release controls. Keep all other T3, security and release-gate checks. Without valid CI evidence the full-suite obligation remains open. This rule does not authorize a push.
+
 ## Release threshold
 
 A public release candidate requires all of the following to pass in the intended Python/build environment:

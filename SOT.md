@@ -90,6 +90,15 @@ These follow `VERSION` and are not a second authority:
 * Repository inspection does not authorize local AppData reads, runtime launch, loopback HTTP calls, outbound probes, tests, builds, commits, pushes, publication, deployment, or secret access. Those actions require explicit scope.
 * A friendly label such as "health," "status," "check," or HTTP `GET` does not establish zero mutation. Diagnostic actions MUST be classified from implementation effects before use.
 
+### Repository Lifecycle Authority
+
+* Keep `main` as the only permanent branch. Use short-lived branches for scoped work. Keep automatic head-branch deletion off.
+* Obtain separate owner authorization for branch or worktree housekeeping, pull request disposition and publication. Identify the affected refs or request and reviewed commit IDs. A changed tip requires renewed review. A merge that publishes wiki content also requires publication approval.
+* Immediately before acting, check live GitHub refs, protections, open requests and the current default branch. Check local tips and all worktrees. Hold if evidence is missing, stale or ambiguous. Remote-tracking refs alone are insufficient.
+* Never delete a default, protected or checked-out branch, or a branch used as the head or base of an open request. Require the exact tip to be an ancestor of current main or, after a squash or rebase, the recorded head of a pull request merged into main with equivalent work verified. Preserve unique work.
+* Record names and full commit IDs before cleanup. Use an explicit lease on the verified remote tip. Delete local branches with `git branch -d` from up-to-date main. Stop on refusal. Force operations and pruning require separate explicit approval. Confirm missing worktrees are permanently gone before pruning.
+* Flag inactive unmerged branches and open requests at 30 days and request owner disposition at 90 days. Age never authorizes deletion or closure. Preserve request history, link replacements when closing superseded work and manage dependency branches through their requests. Preserve existing tags and published releases. Never move or recreate published tags.
+
 ### Security hardening traceability (RID boundary token)
 
 * RID/root-signature path token handling is treated as boundary-adjacent integrity logic because it participates in allowed-root path resolution used by runtime commit flows.
