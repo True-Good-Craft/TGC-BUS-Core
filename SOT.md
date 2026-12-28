@@ -1,6 +1,6 @@
 # TGC BUS Core — Unified Source of Truth
 
-**Version:** v1.4.4 **Updated:** 2026-12-27 **Status:** Stable **Authority:** `core/version.py` is the version authority. If this document, code, tests, or operator documentation disagree, stop and report the drift; do not silently choose an authority or rewrite intent. Conformance requires an owner-approved synchronized change bundle.
+**Version:** v1.4.4 **Updated:** 2026-12-28 **Status:** Stable **Authority:** `core/version.py` is the version authority. If this document, code, tests, or operator documentation disagree, stop and report the drift; do not silently choose an authority or rewrite intent. Conformance requires an owner-approved synchronized change bundle.
 
 ---
 
@@ -204,6 +204,15 @@ These follow `VERSION` and are not a second authority:
 * All quantity writes MUST pass through the canonical backend helper: `normalize_quantity_to_base_int(quantity_decimal: str, uom: str, dimension: str) -> int`.
 * This helper is the single authority for unit conversion. It must use Decimal arithmetic, apply canonical multipliers, use `ROUND_HALF_UP` to the nearest base integer, and return an `int`.
 * No backend code may multiply by hardcoded 100, 1000, or 1e outside this canonical helper.
+
+### Read-Back Authority
+
+* Converting a stored base quantity to a human quantity MUST be exact: the base integer divided by the canonical multiplier, with no rounding. This covers API reads, the values screens prefill from those reads, and quantities snapshotted into records such as job-derived invoice lines. `from_base_qty` is the conversion authority.
+* Reading a quantity and saving it unchanged MUST store the same base integer.
+* Serialized quantities use plain decimal notation, never exponent form. `from_base_qty` pads to two decimal places only where that changes no value, so values that were already exact keep their format; a surface may strip trailing zeros.
+* This does not change write-side `ROUND_HALF_UP` (Normalization Authority above) or money rounding (Section 5).
+* Records saved from rounded reads before internal revision `1.4.4.65` are not corrected automatically. Assessing or repairing them needs separate owner approval.
+* **Known limit (current implementation):** some screen formatters in `inventory.js`, `manufacturing.js` and `finance.js` still shorten a displayed quantity (generally to three decimals). They are display only and MUST NOT feed a write. `lib/item-display.js` reads an on-hand value as a floating-point number for the Inventory and Manufacturing tables, so a very small quantity shows in exponent form (for example `1e-9`) and a very long one loses digits there. Separately, the recipe editor in `recipes.js` converts `mc` items to `ea` with floating-point arithmetic before saving; ordinary values still round to the same stored integer, but this is not an exact conversion.
 
 ### UI Drift Prevention
 

@@ -79,7 +79,7 @@ class RecipeUpdate(BaseModel):
 
 
 def _to_decimal_string(value) -> str:
-    text = str(value)
+    text = format(value, "f")
     if "." in text:
         text = text.rstrip("0").rstrip(".")
     return text or "0"

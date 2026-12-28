@@ -168,6 +168,7 @@ All HTTP routes, including public endpoints and preflight requests, require a `H
 - Canonical input quantity fields are `quantity_decimal` and `uom`.
 - Legacy quantity keys (`qty`, `qty_base`, `quantity_int`, `quantity`, `output_qty`, `qty_required`, `raw_qty`) are rejected with `400` (`legacy_quantity_keys_forbidden`) on canonical stock, purchase, manufacture, recipe, job-line (`POST /app/jobs/{job_id}/lines`, `PATCH /app/jobs/{job_id}/lines/{line_id}`), and finance refund payloads.
 - Quantity validation is server-side against the authority item's dimension (`404 item_not_found` when missing; `400` on invalid quantity/unit or shortage).
+- Returned human quantities are exact (`SOT.md` §4, Read-Back Authority): recipe `quantity_decimal`, item `stock_on_hand_display.value`, ledger history `quantity_decimal` and job-derived invoice line `quantity_decimal` are never rounded and never use exponent form. Clients MUST NOT assume a fixed number of decimal places. `stock_on_hand_display.value` keeps at least two decimals; the others strip trailing zeros.
 - `GET /app/ledger/history` exposes human `quantity_decimal` + `uom` and hides `qty_change` unless `include_base=true` or `BUS_DEV=1`. `/app/jobs/{job_id}` and `/app/jobs/{job_id}/lines*` currently serialize stored `qty_base` and `display_uom` without derived `quantity_decimal`.
 
 ## 4. Supported Operational Protected Surface

@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+### Foxtrot CF-01 exact quantity read-back (1.4.4.65)
+- Stored quantities now read back exactly. They had been rounded to two decimals, so 0.125 kg read as 0.12, saving an unchanged recipe changed its quantities, and an invoice made from a job billed the rounded quantity (too little or too much).
+- This covers recipes, stock on hand, ledger history and job-derived invoice lines. Values that were already exact keep the same format. Returned strings can now have more than two decimals.
+- The invoice line form accepts any fractional quantity.
+- Stored base quantities, write rounding, money rounding and the schema are unchanged, with no migration. Records already saved with rounded figures are not corrected.
+- `SOT.md` §4 now states the read-back rule. Public version 1.4.4 is unchanged. Internal revision advanced from `1.4.4.64` to `1.4.4.65`.
+
 ### Echo PR 575 release test fixture (1.4.4.64)
 - The disposable repository used by the release preflight and handoff tests now supplies notice texts for code inside the Python runtime as placeholders marked synthetic, for whichever interpreter runs the tests. It had copied the Windows evidence for CPython 3.11.9, so 33 tests that need a releasable source failed on Linux, which runs 3.12.
 - New tests check that missing and mismatched inputs are still refused, and that the tracked evidence is still refused for another interpreter.

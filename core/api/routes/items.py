@@ -122,7 +122,7 @@ def _on_hand_fields(it: Item, on_hand: int) -> Dict[str, Any]:
         display_qty = from_base(int(on_hand), unit, dimension)
     return {
         "stock_on_hand_int": int(on_hand),
-        "stock_on_hand_display": {"unit": unit, "value": str(display_qty)},
+        "stock_on_hand_display": {"unit": unit, "value": format(display_qty, "f")},
     }
 
 

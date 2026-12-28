@@ -110,8 +110,8 @@ def to_base_qty(value: int | float | Decimal, *, dimension: str, unit: str) -> i
 def from_base_qty(qty_base: int, *, dimension: str, unit: str) -> Decimal:
     """
     Convert an integer base quantity to a Decimal in the requested 'unit'.
-    - Divide by multiplier
-    - Quantize to Decimal('0.01') using default rounding
+    - Divide by multiplier; the quotient is exact and is never rounded
+    - Pad to two decimals only when that loses nothing
     - On invalid unit: raise ValueError("Unsupported uom '{u}' for dimension '{d}'")
     """
 
@@ -120,7 +120,9 @@ def from_base_qty(qty_base: int, *, dimension: str, unit: str) -> Decimal:
     mult = uom_multiplier(d, u)
     if mult == 0:
         raise ValueError(f"Unsupported uom '{u}' for dimension '{dimension}'")
-    return (Decimal(qty_base) / Decimal(mult)).quantize(Decimal("0.01"))
+    exact = Decimal(qty_base) / Decimal(mult)
+    padded = exact.quantize(Decimal("0.01"))
+    return padded if padded == exact else exact
 
 
 def to_base(price_per_unit: Decimal, *, dimension: str, unit: str) -> Decimal:

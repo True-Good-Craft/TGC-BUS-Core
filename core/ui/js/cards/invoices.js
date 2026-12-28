@@ -675,7 +675,7 @@ function renderLineForm(invoice) {
     name: 'quantity_decimal',
     type: 'number',
     min: '0',
-    step: '0.001',
+    step: 'any',
     value: editing?.quantity_decimal || '',
     placeholder: 'Optional quantity',
   });

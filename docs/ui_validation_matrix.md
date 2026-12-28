@@ -34,6 +34,7 @@ These notes cover BUS Core 1.4.4. We reviewed the code and tested selected workf
 
 - **Stock Out "Sold" works only for counted items (each).** For items measured by weight, volume, length or area, bill them on an invoice and remove the stock with reason **Other**.
 - **Deleting does not check jobs or invoices.** You can delete a contact, item or recipe that a job or invoice still refers to. Deleting a contact stops its invoices from printing. Keep any record you have used on a job or invoice.
+- **Earlier quantity rounding is not corrected.** Up to internal revision 1.4.4.64, quantities were read back rounded to two decimals, for example 0.125 kg as 0.12. Reading did not change saved figures, but a recipe saved again could keep the rounded figure, and later production runs then used it. An invoice made from a job could keep it too. Check recipes and job invoices that use more than two decimals in g, kg, m, m2, ml, cm3, l, m3 or each, and the stock of anything made from an affected recipe.
 
 ## Home screen
 
