@@ -220,6 +220,8 @@ These follow `VERSION` and are not a second authority:
 * The UI MUST NOT store base unit integers client-side.
 * All multipliers live exclusively in backend conversion logic.
 * UI action flows (inventory stock-out, refund, purchase, manufacturing) MUST NOT guess or default missing UoM values to `ea`; missing UoM fails closed (`UoM missing; cannot proceed.`), and purchase `unit_cost_cents` is included only when finite.
+* The invoice line editor MUST offer every metric unit named by the shared list in `core/ui/js/lib/units.js`, plus the invoice-only `hr`, `day` and `lb`, so that editing a job-derived line keeps its unit.
+* **Known limit (current implementation):** the job API also accepts `mc` for counted quantities, which the shared list does not name. An invoice line in `mc`, or in any other unit outside the editor's list, opens with no unit: with a quantity, it cannot be saved until a unit is chosen; without one, saving it clears the unit. The invoice line API requires a unit with a quantity but does not check the unit's spelling.
 
 ---
 

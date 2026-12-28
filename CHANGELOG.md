@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+### Foxtrot F03 invoice line units (1.4.4.67)
+- The invoice line editor now offers mg, mm2, m3, cm3 and mm3. Editing a job-derived line in one of these units had opened with no unit, and Save was refused. An unchanged save keeps the quantity, unit, price and totals.
+- A copied line that has one of these units but no quantity is no longer saved with its unit silently removed. Save is now refused until you clear the unit or enter a quantity, as it already was for units such as g and ea.
+- Invoice validation, draft-only editing, stored data and the schema are unchanged. Public version 1.4.4 is unchanged. Internal revision advanced from `1.4.4.66` to `1.4.4.67`.
+
 ### Foxtrot CF-02 telemetry status reporting (1.4.4.66)
 - Home and `/transparency.report` now show the actual telemetry state instead of always saying off: On, Off or Unavailable. On means your choice permits sharing, not that anything was delivered. An unacknowledged choice shows Off. Unavailable means the state could not be read or your account may not read it. One exception: if the settings file itself cannot be read or is not valid JSON, it is loaded as defaults and shows Off.
 - The Home row is now shown neutrally for every value.

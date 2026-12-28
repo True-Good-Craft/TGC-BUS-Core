@@ -1,10 +1,17 @@
 // Copyright (C) 2025-2026 True Good Craft
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { apiDelete, apiGet, apiPatch, apiPost, ensureToken } from '../api.js';
+import { unitOptionsList } from '../lib/units.js';
 
 const INVOICE_STATUSES = ['draft', 'issued', 'paid', 'void'];
 const LINE_TYPES = ['product', 'service', 'fee', 'note'];
-const UOM_OPTIONS = ['ea', 'hr', 'day', 'kg', 'g', 'lb', 'm', 'cm', 'mm', 'm2', 'cm2', 'l', 'ml'];
+// Measured units come from the shared metric list; hr, day and lb are offered on invoices only.
+const METRIC_UNITS = Object.fromEntries(unitOptionsList().map(({ dim, units }) => [dim, units]));
+const UOM_OPTIONS = [
+  'ea', 'hr', 'day',
+  ...METRIC_UNITS.weight, 'lb',
+  ...METRIC_UNITS.length, ...METRIC_UNITS.area, ...METRIC_UNITS.volume,
+];
 const INVOICE_ERROR_MESSAGES = {
   invoice_contact_required: 'Choose a contact before saving the invoice.',
   invoice_issue_requires_line: 'Add at least one line before issuing the invoice.',
