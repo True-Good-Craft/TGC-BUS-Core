@@ -2,6 +2,18 @@
 
 ## [Unreleased]
 
+### Echo C1 follow-up: archive flag upgrade and migration retirement (1.4.4.54)
+- Startup now adds `items.is_archived` to a database created before 0.12.0, with the model's non-null false default. Before this, item and recipe requests on such a database failed. Existing rows and values are kept. This sets no supported-version floor and converts nothing else.
+- Removed four hand-run migration scripts that nothing called (two under `core/appdb/migrations/`, two SQL files under `migrations/`). Startup never ran them; they remain in commit `ba50b37`. `core/appdb/ensure.py` is held.
+- Public version 1.4.4 is unchanged. Internal revision advanced from `1.4.4.53` to `1.4.4.54`.
+
+### Echo C1 test isolation (1.4.4.53)
+- Load the authentication store after the test client resets the database models so the two account-state checks can run independently of test collection order.
+
+### Echo C1 upgrade and restore evidence (1.4.4.52)
+- Added tests showing that a synthetic database with the 1.4.2 to 1.4.4 schema needs no schema change, keeps its rows across two startups, and survives a backup, restore and restart. Added the frozen schema fixture they use.
+- Tests only. No application, schema or migration change, no new supported-version floor, and public version 1.4.4 is unchanged. Internal revision advanced from `1.4.4.51` to `1.4.4.52`.
+
 ### Echo B6 discovery cleanup (1.4.4.51)
 - Removed the disconnected plugin discovery modules and their import allowlist. Replaced loader-only tests with a startup check using a discoverable sample plugin. The separate transform sandbox and Windows release signing are unchanged.
 

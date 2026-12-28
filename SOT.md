@@ -45,6 +45,13 @@
 * **Prepared Windows source environment:** The operator creates the repository `.venv` and installs the hash-locked Windows requirements into it, and repeats that install after lock changes. `scripts/launch.ps1` and `scripts/smoke_isolated.ps1` (and so `run-smoke.bat`) MUST NOT create an environment or install packages. Each checks, before creating state, probing a port or starting the server, that its interpreter exists and imports `fastapi` and `uvicorn`, and otherwise exits nonzero with setup guidance. Smoke uses `.venv` unless `-PythonPath` names another interpreter. The check does not detect a stale or partial environment. Build and release gates keep their explicit hash-locked installs.
 * **Development database:** For development, `scripts\launch.ps1` uses the first available database path in this order: `-DbPath`, `BUS_DB`, then `data\app.db`. Relative paths resolve from the repository root. Use only development databases for overrides. The helper restores the caller’s BUS_DB on exit. `-Smoke` is retired: the switch stays declared, and the helper exits 1 with guidance before any side effect, whatever else is passed. For isolated source smoke use `scripts/smoke_isolated.ps1`, which runs against a temporary database; `-DbPath`, `-Reload` and `-Quiet` do not carry over to it.
 
+### Startup schema upgrade
+
+* `startup_migrations()` in `core/api/http.py` is the only automatic schema upgrade path. It creates missing tables and then applies additive column and index patches. There is no separate migration runner, and no script has to be run by hand.
+* A database without `items.is_archived` (created before 0.12.0) gains it as `BOOLEAN NOT NULL DEFAULT '0'`, the model's definition. Existing rows are not archived, and a database that already has the column keeps its values.
+* This sets no supported-version floor. Databases that still use `items.qty` and `items.unit` are not converted.
+* `core/appdb/ensure.py` is a hand-run development helper that startup does not call. It is held pending review of its other column additions.
+
 ---
 
 ## 3. Version Authority & Governance
@@ -411,6 +418,7 @@ The following are strictly considered regressions or architectural drift and MUS
 * Removed the unused provider adapters (`core/adapters/`), the catalog manager (`core/domain/catalog.py`) and the provider probe (`core/runtime/probe.py`), with their package exports. No runtime code registered or imported them, so routes, capabilities and file access are unchanged. Local file access stays with the reader, organizer and shared path-safety modules.
 * Removed the abandoned plugin implementations and template under `plugins/` and `core/plugins_builtin/`. A clean checkout, and an image built from it, carries no plugin implementation. `plugins/__init__.py` stays so the retained sandbox runner resolves the `plugins` name only inside the repository. Routes, reports and the transform response are unchanged; the shipped policy still denies transforms.
 * Removed the disconnected legacy launch chain (`core/isolate.py`, `core/plugin_manager.py`, `core/_internal/runtime.py`, `core/plugin_api.py`), the `load_core_config` helper, and the unused plugin registry (`core/registry/plugins_json.py`, `config/plugins.json`). No entry point reached them. Application configuration, policy, capabilities, startup and transform behavior are unchanged. A `core_config.json` file beside the database is left in place; only the removed helper read it. The unused discovery modules and their import allowlist have also been retired. CoreAlpha must ignore plugin directories at startup. The separate sandbox runner and its controls remain in place.
+* Removed four hand-run migration scripts that nothing called: `core/appdb/migrations/2025_11_30_int_measurements.py`, `core/appdb/migrations/2025_12_01_ledger_batches.py`, `migrations/2025-11-contacts-flags.sql` and `migrations/2025-12-manufacturing-no-oversell.sql`. Startup never applied their `qty`/`unit` conversion, `ux_movements_source` index or oversell triggers, and nothing replaces them. They remain in commit `ba50b37`.
 
 ### Contract-to-Form Parity Truth (Completed Modules)
 

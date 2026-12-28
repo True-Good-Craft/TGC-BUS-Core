@@ -309,6 +309,8 @@ def _ensure_schema_upgrades(db: Session) -> None:
     # items: additive column
     _ensure_column("items", "item_type", "item_type TEXT DEFAULT 'product'")
     _ensure_column("items", "location", "location TEXT")
+    # Databases created before 0.12.0 lack the archive flag; same definition as the model.
+    _ensure_column("items", "is_archived", "is_archived BOOLEAN NOT NULL DEFAULT '0'")
 
     # Backfill (idempotent)
     db.execute(text("UPDATE vendors SET role='vendor' WHERE role IS NULL"))

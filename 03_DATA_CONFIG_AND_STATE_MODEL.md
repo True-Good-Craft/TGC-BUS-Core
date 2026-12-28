@@ -68,7 +68,8 @@ Stability in this phase depends on one durable authority per class of state. Dur
 | --- | --- | --- | --- |
 | Declared schema | Canonical | `core/appdb/models.py`, `core/appdb/models_recipes.py`, `core/appdb/models_jobs.py`, `core/appdb/models_invoices.py`, `core/appdb/models_auth.py` | Primary table/column contract. |
 | Startup schema materialization | Canonical | `Base.metadata.create_all()` in `core/api/http.py::startup_migrations()` | Main runtime migration path. |
-| Additive startup patches | Canonical | `_ensure_schema_upgrades()` in `core/api/http.py` | Adds columns/indexes and normalizes vendor name index. |
+| Additive startup patches | Canonical | `_ensure_schema_upgrades()` in `core/api/http.py` | Adds columns (including `items.is_archived` for pre-0.12.0 databases) and indexes, and attempts to make vendor names non-unique. |
+| Hand-run development helper | Held for review | `core/appdb/ensure.py` | Startup does not call it. Not part of the upgrade path. |
 | Alembic / formal migration runner | Not determined from repository evidence | No `migrations/env.py` or versions tree detected | Formal migration toolchain not present in repo. |
 
 ## Storage locations by class
@@ -166,10 +167,10 @@ For writes from `core/api/routes/jobs.py` and `core/api/routes/invoices.py`, see
 - Canonical: durable app-runtime config authority is `%LOCALAPPDATA%\BUSCore\config.json`; `%LOCALAPPDATA%\BUSCore\app\config.json` remains legacy compatibility input only.
 - Narrowed drift: validator authority is canonical in `core.api.http`, but session/auth state still spans cookie, `AppState.tokens`, global `SESSION_TOKEN`, and a token file.
 - Canonical boundary: invoice rows are local billing truth, invoice lines are not inventory movements, and invoice payment truth is represented by one invoice-linked sale cash event.
-- Drifted: `vendors.name` is declared unique in ORM metadata, but startup migration logic drops the unique-name index and recreates a non-unique one.
+- Drifted: the intended rule is that vendors and contacts may share a name, with IDs giving identity. The ORM declares `vendors.name` unique, and on a database created with that table constraint startup cannot remove it (the drop of its automatic index fails and only a non-unique index is added), so a duplicate name is rejected with an unhandled error. Remediation is pending and separate.
 - Secondary: onboarding suppression and EULA acceptance are localStorage flags layered on top of backend first-run truth.
 - Presentation-only: selected UI theme variant is browser localStorage state and is intentionally separate from `%LOCALAPPDATA%\BUSCore\config.json`.
-- Secondary: SQL migration snippets exist, but runtime schema authority is still primarily code-driven startup logic.
+- Canonical: runtime schema authority is the code-driven startup logic. The unrun SQL and Python migration scripts have been removed.
 
 ## Freeze Notes
 
