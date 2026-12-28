@@ -359,6 +359,16 @@ def test_violation_outside_the_script_folder_exits_1(tmp_path):
     assert "core/ui/shell.html:1:" in report_of(root)
 
 
+@pytest.mark.integration
+def test_console_output_names_counts_but_quotes_no_source(tmp_path):
+    root = make_repo(tmp_path)
+    write_tree(root, {f"{JS}/cards/other.js": "fetch('/x'); // private-marker-9f3\n"})
+    result = run_engine(root)
+    assert result.returncode == 1
+    assert "private-marker-9f3" not in result.stdout + result.stderr
+    assert "private-marker-9f3" in report_of(root)
+
+
 # Wrapper tests
 
 

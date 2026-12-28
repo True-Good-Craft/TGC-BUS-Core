@@ -80,6 +80,7 @@ Marker-only selection (`pytest -m ...`) remains advisory pending deterministic t
 - Keep active `.github/workflows/ci.yml` as the canonical locked Linux/Windows full-suite gate with bounded Linux fuzz coverage. The obsolete `.github/workflows/build-test.yml` remains removed.
 - Keep `.github/workflows/governance-guard.yml` active on every push/pull request because it is quick and enforces repository traceability.
 - Keep `.github/workflows/security-audit.yml` on broad push/pull-request triggers until required-check and branch-protection behavior is explicitly verified; path filtering must not strand a required check in a pending state.
+- The Linux job of `ci.yml` runs the static UI contract audit once per workflow run, before dependency installation. Findings or an incomplete audit fail the job.
 - Proportional local test selection does not weaken or bypass the active CI gates.
 - Check collection from the repository root, including tests outside `tests/`. Review skipped modules separately. Do not use marker-only selection as a compliance gate or infer release smoke coverage from filenames.
 

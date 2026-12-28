@@ -49,6 +49,10 @@ jobs:
           cache: pip
           cache-dependency-path: ${{ matrix.lockfile }}
 
+      - name: UI contract audit
+        if: matrix.os == 'ubuntu-latest'
+        run: python scripts/ui_contract_audit.py
+
       - name: Install locked runtime and test tooling
         shell: bash
         run: |

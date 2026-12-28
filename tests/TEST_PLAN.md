@@ -58,6 +58,7 @@ This plan documents **business invariants and API contracts** covered by the sui
 | Test tooling is excluded from the Windows executable and not imported by shipped source | `tests/test_release_build_contract.py` |
 | Contacts API behavior | `tests/test_contacts.py` |
 | UI contract audit: endpoint, payload, unit and network request ownership rules, exit codes and wrappers (synthetic trees) | `tests/test_ui_contract_audit.py`, `tests/test_ui_contract_containment.py` |
+| CI runs the UI contract audit once, before tests, without ignoring failure or uploading the report | `tests/test_ci_ui_audit.py` |
 | No plugin routes or startup discovery, including a discoverable test plugin | `tests/test_openapi_hygiene.py` |
 | Local filesystem root containment | `tests/test_path_safety.py`, `tests/test_reader_rid_security.py`, `tests/test_organizer_path_safety.py` |
 | DB path env handling | `tests/test_db_paths.py` |
