@@ -13,7 +13,7 @@ Start here to locate the runtime component that owns a workflow. [SOT](SOT.md) g
 ## Project identity
 
 - BUS Core is the sovereign local-first business utility runtime with a FastAPI backend and a static SPA frontend.
-- Repository evidence shows active domains for inventory, ledger/stock, recipes, manufacturing, contacts/vendors, jobs, invoices, finance, backups/imports, plugin-backed file/Drive cataloging, and default-on / opt-out update checks.
+- Repository evidence shows active domains for inventory, ledger/stock, recipes, manufacturing, contacts/vendors, jobs, invoices, finance, backups/imports, local file readers, and default-on / opt-out update checks.
 - Native runtime is Windows-first (`launcher.py`, `BUS-Core.spec`); container runtime also exists (`Dockerfile`, `docker-compose.yml`) and defaults to host-loopback publishing.
 
 ## System Authority Map
@@ -42,11 +42,11 @@ Start here to locate the runtime component that owns a workflow. [SOT](SOT.md) g
 
 | Path | Main ownership |
 | --- | --- |
-| `core/` | Product code: backend, frontend, DB schema, services, runtime, plugins, adapters. |
+| `core/` | Product code: backend, frontend, DB schema, services, runtime, plugins. |
 | `tgc/` | App state, tokens, settings, logging, compatibility shims. |
-| `config/` | Repository-shipped policy/plugin config. |
-| `data/` | Repo-local mutable state used by some subsystems (`index_state.json`, `settings_plugins.json`). |
-| `plugins/`, `plugins_user/` | Plugin discovery roots. |
+| `config/` | Repository-shipped policy config. |
+| `data/` | Repo-local state directory. A `settings_plugins.json` from an earlier version may remain there, unused. |
+| `plugins/`, `plugins_user/` | A package marker and a placeholder only. No plugin implementations ship and startup discovers none. The sandbox runner still resolves transform plugins under `plugins/`. |
 | `scripts/` | Build, smoke, launch, release, seed helpers. |
 | `docs/` | Secondary docs; not primary authority over code. |
 | `.github/` | CI/publish workflows and build/release agent instructions. |
@@ -61,11 +61,11 @@ Start here to locate the runtime component that owns a workflow. [SOT](SOT.md) g
 | SPA shell | Canonical | `core/ui/shell.html`, `core/ui/app.js` | `/session/token`, `/app/*`, `/openapi.json`, `/license/EULA.md`. |
 | SQLite persistence | Canonical | `core/appdb/engine.py`, `core/appdb/models*.py` | AppData DB files or `BUS_DB` override. |
 | Journals / logs | Canonical | `core/journal/*`, `core/api/http.py`, `tgc/logging_setup.py` | `%LOCALAPPDATA%\BUSCore\app\data\journals`, runtime log files. |
-| Broker / providers | Canonical | `core/domain/bootstrap.py`, `core/adapters/*`, plugin loader | Local FS, Google Drive, plugin services. |
-| Background indexer | Canonical | `core/api/http.py` | `data/index_state.json`, broker catalog surfaces. |
+| Broker / providers | Canonical | `core/domain/bootstrap.py`, `core/domain/broker.py` | Provider registry. No provider is registered, so the `local.files.read` capability reports blocked. Local file routes use the reader and organizer modules. |
 | Update check path | Canonical | `core/services/update.py` | Hosted manifest URL from config; supports backward-compatible signed manifest shapes. |
 | Product telemetry path | Canonical transport | `core/telemetry/client.py` | Fixed Lighthouse HTTPS endpoint, code-level allowlist, local queue/state/dead letter, and exact acknowledgement. The implemented allowlist includes four repeatable restore/import outcomes authorized by SOT §10. |
 | Removed legacy entry surfaces | Resolved | `app.py`, `tgc/http.py`, `core/main.py`, `tgc_controller.spec` | Deleted to prevent parallel runtime/package authority. |
+| Removed console presentation | Resolved | `core/menu_spec.py`, `core/menu_render.py`, `core/plugins_hub.py`, `core/runtime_state.py`, `core/brand.py`, `core/system_check.py`, `core/config_validate.py` | No entry point ran them. The tray's **Show Console** action belongs to the launcher and is unaffected. |
 
 ## Startup and Request Skeleton
 
@@ -74,7 +74,7 @@ Start here to locate the runtime component that owns a workflow. [SOT](SOT.md) g
 1. Native path: `launcher.py` prepares runtime dirs, acquires DB/app ownership, evaluates eligible verified-ready versions according to launch policy, then either hands off or calls `build_app()`, starts Uvicorn on `127.0.0.1:<port>`, and opens `/ui/shell.html`.
 2. App build: `build_app()` creates `CoreAlpha`, sets `RUN_ID`, writes `session_token.txt`, sets `LOG_FILE`, and logs the trust banner.
 3. App init: `create_app()` attaches `AppState`, mounts domain routers, and exposes static assets.
-4. Lifespan: `startup_migrations()`, `_buscore_writeflag_startup()`, `ensure_core_initialized()`, `_auto_index_if_stale()`, `_start_indexer_event()`.
+4. Lifespan: `startup_migrations()`, `_buscore_writeflag_startup()`, `ensure_core_initialized()`.
 5. DB startup: demo DB may be seeded via `scripts/dev_seed.py`; declared tables and additive schema patches are ensured.
 
 ### Request path
@@ -104,8 +104,8 @@ Start here to locate the runtime component that owns a workflow. [SOT](SOT.md) g
 | Invoices UI | Invoice list/detail, draft lines, issue, paid, void, print, contact/job lookup | `core/ui/js/cards/invoices.js` |
 | Settings/Admin UI | Config, update check, DB export/import | `core/ui/js/cards/settings.js`, `core/ui/js/cards/admin.js` |
 | HTTP app | DB engine, journals, secrets, broker, capability registry | `core/api/http.py` |
-| `CoreAlpha` | Policy engine, journal manager, broker, plugin discovery, capability registry | `core/runtime/core_alpha.py` |
-| Broker/providers | Local FS roots, Google credentials/tokens, plugin registry | `core/adapters/fs/provider.py`, `core/adapters/drive/provider.py`, `core/plugins/loader.py` |
+| `CoreAlpha` | Policy engine, journal manager, broker, capability registry | `core/runtime/core_alpha.py` |
+| Broker | Provider registry (none registered) | `core/domain/broker.py` |
 
 ## Trust Boundaries
 
@@ -114,7 +114,7 @@ Start here to locate the runtime component that owns a workflow. [SOT](SOT.md) g
 | Browser UI <-> local FastAPI | Canonical | Session cookie, same-origin SPA API calls, static assets. Default CORS is limited to explicit loopback origins only for local/dev browser-origin access. |
 | FastAPI <-> local DB/files | Canonical | DB writes, exports/imports, journals, logs, secrets, config. |
 | FastAPI <-> OS actions | Canonical | Tray/browser launch, Explorer open, process exit/restart, local path validation. |
-| FastAPI <-> external network | Canonical | Configured update-manifest and declared artifact fetches, fixed Lighthouse product telemetry, Google OAuth/token exchange, and Google Drive API calls. All remain optional to normal local operation. |
+| FastAPI <-> external network | Canonical | Configured update-manifest and declared artifact fetches, and fixed Lighthouse product telemetry. No route or startup step calls Google. All remain optional to normal local operation. |
 | Docker host publish <-> local network | Canonical default | Compose publishes BUS Core to `127.0.0.1` only. LAN/public exposure is unsafe by default and requires explicit advanced operator action plus stronger access controls. |
 | Runtime authority | Canonical | `launcher.py` (native), `core/api/http.py::create_app()` (HTTP surface), and Docker `uvicorn core.api.http:create_app --factory` are the only supported runtime paths. |
 

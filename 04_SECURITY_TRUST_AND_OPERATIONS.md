@@ -14,7 +14,7 @@ Core must remain usable locally without a hidden cloud dependency. Access contro
 - Commit-path enforcement is tightened so present RID fields are authoritative for resolution and invalid RID values do not silently downgrade to raw-path fallback.
 - Sandbox transform execution is now a fixed-command boundary: subprocess argv is limited to BUS Core-owned runner arguments, while `plugin_id`, `fn`, and transform payload move through stdin JSON only and malformed stdin is rejected in the runner.
 - Restore/import preview metadata in the admin UI is now rendered with DOM text nodes rather than dynamic `innerHTML`, so path/schema/count values are treated as text and not markup.
-- Local open/validate, import/export preview/commit, and plugin UI asset paths now resolve through explicit allowed roots before filesystem access or OS-open behavior.
+- Local open/validate and import/export preview/commit paths now resolve through explicit allowed roots before filesystem access or OS-open behavior.
 
 ## Swallowed Exception Policy
 
@@ -69,7 +69,7 @@ The outermost application middleware validates Host before CORS and session hand
 | Topic | Status | Repository evidence |
 | --- | --- | --- |
 | Self-managed runtime | Canonical | Local DB, AppData state, localhost default binding, and optional bounded network integrations that are not required for normal local operation. |
-| External dependencies | Canonical | Google OAuth/Drive APIs, configured manifest/artifact fetches, and the fixed optional Lighthouse product-telemetry POST are the principal external calls. |
+| External dependencies | Canonical | Configured manifest/artifact fetches and the fixed optional Lighthouse product-telemetry POST are the principal external calls. |
 | Policy engine | Canonical | `CoreAlpha` loads deny-by-default rules from `config/policy.json`. |
 | Writes default model | Canonical | Writes are enabled unless env/config disables them. |
 | Capability trust | Canonical | Capability manifest is signed locally and verified on sync. |
@@ -114,7 +114,7 @@ Iron-grip invariants for claimed mode and follow-on user management:
 - User/account state must be DB-backed canonical state: users, roles, sessions, recovery-code hashes, and audit events. UI `localStorage` is convenience only and cannot become auth authority.
 - The SPA may display claim/login/logout/recovery/current-user and hide navigation or Security controls based on current-user permissions, but that hiding is operator convenience only. It must not store passwords, recovery codes, session tokens, or permission authority in `localStorage` or `sessionStorage`. Security UI management actions that can affect permissions, sessions, or recovery codes must re-fetch auth state so current-user navigation/actions update without reload; `401` returns show login and `403` returns show a permission state.
 - `core.auth.management.assert_not_last_enabled_owner()` prevents disabling, deleting or stripping the role of the last enabled owner.
-- Backend `require_permission(...)` dependencies enforce access. See [the route index](02_API_AND_UI_CONTRACT_MAP.md) for coverage. Exact `GET /app/update/check` is public. Reader, organizer, provider catalog/index and drive scans still lack a dedicated permission vocabulary.
+- Backend `require_permission(...)` dependencies enforce access. See [the route index](02_API_AND_UI_CONTRACT_MAP.md) for coverage. Exact `GET /app/update/check` is public. Reader and organizer routes still lack a dedicated permission vocabulary.
 - User and session mutations retain write gates. Session and audit responses must exclude tokens, hashes, recovery codes and secrets.
 - The SPA checks `/auth/state` before protected screens and calls. Setup stays optional while unclaimed. Claimed users without a session see login. The [UI audit rules](02_API_AND_UI_CONTRACT_MAP.md#freeze-notes) cover legacy calls and client containment.
 - Recovery codes must be generated as one-time codes, shown once, stored only as hashes, single-use, and audited when used. `/auth/recover` returns generic failure for wrong username, wrong/used code, and lockout states; successful recovery burns the code, resets the password under current password policy, revokes active sessions, requires login afterward, and writes `auth.recovery_used` without secret detail. Failed recovery attempts are DB-backed and limited to 5 failures per normalized username/client window with a 15-minute lockout. Printed recovery codes do not expire after 15 minutes; they remain valid until used or regenerated.
@@ -132,7 +132,7 @@ Sensitive claimed-mode audit events now include owner setup, login success/failu
 | Items, vendors/contacts, recipes, direct job/job-line/job-event/job-status routes, system state, canonical manufacture | Canonical | Explicit token/permission deps; writes also use write gate and owner commit. |
 | Invoices, `POST /app/jobs/{job_id}/invoice`, ledger, finance, config, update stage, telemetry status/preference, and app-log routes | Canonical current contracts | Protected reads carry explicit token/permission deps and sensitive mutations carry current write gates (`POST /app/jobs/{job_id}/invoice` currently uses `jobs.write` without `invoices.write` or owner commit). Telemetry preference uses `settings.manage` and deliberately bypasses the business write gate. Owner commit was not added where existing domain policy did not already require it. |
 | Exact `GET /app/update/check` | Canonical public exception | No token/permission dependency. Non-staging discovery is still evidence-mutating and must not be used as a passive probe. |
-| `/app/db/*`, `/settings/*`, `/plans*`, `/plugins*`, `/probe`, `/capabilities`, `/logs`, local path ops | Canonical | Protected router applies token dependency; many writes also require write gate. |
+| `/app/db/*`, `/settings/*`, `/plans*`, `/capabilities`, `/logs`, local path ops | Canonical | Protected router applies token dependency; many writes also require write gate. |
 | Transaction stubs and older direct routes not yet consolidated into domain routers | Drifted | Global middleware still protects non-public paths, but route-local dependency coverage is not yet uniform across the whole app. |
 
 ## Sensitive write operations
@@ -141,7 +141,7 @@ Sensitive claimed-mode audit events now include owner setup, login success/failu
 | --- | --- | --- | --- | --- |
 | DB export | Canonical | `POST /app/db/export`, `core/utils/export.py` | Protected router + `require_writes`; password required | Produces encrypted `.db.gcm` file. |
 | DB import preview | Canonical | `POST /app/db/import/preview` | Protected router + `require_writes` | File path must stay under exports dir. |
-| DB import commit / restore | Canonical | `POST /app/db/import/commit`, `core/utils/export.py`, `core/backup/restore_commit.py` | Protected router + `require_writes` | Enters maintenance mode, stops indexer, swaps DB, archives journals, writes audit line. |
+| DB import commit / restore | Canonical | `POST /app/db/import/commit`, `core/utils/export.py`, `core/backup/restore_commit.py` | Protected router + `require_writes` | Enters maintenance mode, swaps DB, archives journals, writes audit line. |
 | Start fresh shop | Canonical | `POST /app/system/start-fresh` | Explicit token + `require_writes` + claimed-owner password confirmation (`409` if omitted/invalid) | Snapshots existing non-empty prod DB before recreating prod DB and flipping bus mode to prod. |
 | Item writes | Canonical | `/app/items` `POST\|PUT\|DELETE` | Explicit token + `require_writes` + owner commit | Delete can archive instead of hard-delete. |
 | Vendor/contact writes | Canonical | `/app/vendors*`, `/app/contacts*` | Explicit token + write access + owner commit | Shared-table mutation surface. |
@@ -152,7 +152,7 @@ Sensitive claimed-mode audit events now include owner setup, login success/failu
 | Invoice writes | Canonical | `/app/invoices*` (`POST\|PATCH\|DELETE`) | Explicit token + `invoices.write` + `require_writes` | Owner commit is not part of this domain policy; `mark-paid` creates one invoice-linked sale `CashEvent`. |
 | Ledger mutations | Canonical | `/app/purchase`, `/app/stock/in`, `/app/stock/out`, `/app/consume`, `/app/adjust` | Explicit token + `require_writes` | Owner commit is not currently part of this domain policy. |
 | Finance mutations | Canonical | `/app/finance/expense`, `/app/finance/refund` | Explicit token + `require_writes` | Owner commit is not currently part of this domain policy. |
-| Config and policy writes | Canonical | `/app/config`, `/policy`, `/settings/google`, `/settings/reader`, `/plans*`, `/plugins/{pid}/enable` | `/app/config` has explicit token + `require_writes`; other admin routes are protected router + write gate where applicable | Owner commit is not universal across these admin writes. |
+| Config and policy writes | Canonical | `/app/config`, `/policy`, `/settings/reader`, `/plans*` | `/app/config` has explicit token + `require_writes`; other admin routes are protected router + write gate where applicable | Owner commit is not universal across these admin writes. |
 | Telemetry preference | Canonical current contract | `POST /app/telemetry/preference` | Session + `settings.manage`; intentionally no business write gate | Writes consent/config. Enable attempts eligible startup milestone emission; disable blocks new emits/new flush starts and best-effort clears pending/dead-letter contents while cumulative state remains, without cancelling an already in-flight request. |
 | Open local path / restart server | Canonical | `/open/local`, `/server/restart` | Protected router + `require_writes` | Performs OS-visible side effects. |
 
@@ -161,17 +161,16 @@ Sensitive claimed-mode audit events now include owner setup, login success/failu
 - Sandbox transform subprocess execution is constrained to a fixed BUS Core-owned command (`sys.executable -m core.runtime.sandbox_runner`); dynamic transform fields are not allowed in argv.
 - Backup upload staging (`POST /app/db/import/upload`) validates the `BUSCDBK\0` encrypted container header and size limit in memory before writing `.db.gcm` files under `EXPORTS_DIR`. Import preview/commit accepts only paths that resolve under `EXPORTS_DIR`.
 - Configured `local_roots` reject filesystem roots, user home/ancestors, OS/startup trees, BUS Core runtime/AppData/repository directories, and sensitive dot-directories on both write and read. Local validate/open, organizer planning, and `plans/commit` resolve paths through `resolve_path_under_roots` (`HARDLINK` commit actions are disabled).
-- Plugin UI asset resolution is constrained to `PLUGIN_UI_BASES/<plugin>/ui` roots and must remain in-root after normalization.
 
 ## Adapters and integrations
 
 | Integration | Status | Files | Trust / permission implications |
 | --- | --- | --- | --- |
-| Google OAuth | Canonical | `/oauth/google/*`, `core/secrets/manager.py` | Stores client credentials and refresh token locally; default callback hardcodes `http://127.0.0.1:8765/oauth/google/callback`. |
-| Google Drive provider | Canonical | `core/adapters/drive/provider.py` | Exchanges refresh token for access token and reads Drive metadata. |
-| Local filesystem provider | Canonical | `core/adapters/fs/provider.py` | Restricts traversal to allow-listed local roots. |
+| Google OAuth | Retired | Routes removed | Values saved by earlier versions stay in the secret store. The application has no delete or revoke path. |
+| Google Drive provider | Retired | Removed | No Drive access remains. |
+| Local file access | Canonical | `core/reader/roots.py`, `core/settings/reader_state.py`, `core/utils/pathsafe.py` | Restricts traversal to allow-listed local roots. |
 | Organizer plan routes | Canonical | `core/organizer/api.py` | Generates file-operation plans only under allowed roots. |
-| Plugin broker and transforms | Canonical | `core/runtime/core_alpha.py`, `core/api/http.py` | Runs provider probes and transform proposals; Windows plugin-host sandbox check exists. |
+| Broker and transforms | Canonical | `core/runtime/core_alpha.py`, `core/api/http.py` | The transform route and sandbox runner are retained, but the shipped policy denies transforms and no plugin implementation ships. Windows plugin-host sandbox check exists. No plugin is discovered or probed. |
 | Update manifest/artifact hosts | Canonical optional integration | `core/services/update.py`, `core/services/update_stage.py` | Discovery fetches configured manifest; guarded manual stage re-fetches trusted metadata and downloads the declared artifact for verification/staging. |
 | Lighthouse product telemetry | Canonical transport | `core/telemetry/client.py` | Unauthenticated HTTPS JSON POST to the immutable endpoint after effective consent; exact acknowledgement required. No business-content fields or persistent installation ID. Restore attempts, completions and import results can repeat. |
 | Manifest signing key | Operational secret | GitHub secret `BUSCORE_MANIFEST_SIGNING_PRIVATE_KEY` | Private Ed25519 signing key must never be committed. Public key is pinned in Core and is safe to commit. |
@@ -186,7 +185,7 @@ Sensitive claimed-mode audit events now include owner setup, login success/failu
 | Event log API | Canonical | Item movement events, not text logs | `GET /app/logs` |
 | Inventory/manufacturing/recipe journals | Canonical | Domain journal lines | `%LOCALAPPDATA%\BUSCore\app\data\journals\*.jsonl` |
 | Restore/import audit | Canonical | Import source path and preview counts | `plugin_audit.jsonl` |
-| Transparency report | Canonical with known telemetry-field drift | Policy mode, plugin/capability summary, manifest/journal paths; current telemetry value is hardcoded off and is non-authoritative | `GET /transparency.report` |
+| Transparency report | Canonical with known telemetry-field drift | Policy mode, capability summary, an empty enabled-plugin list, manifest/journal paths; current telemetry value is hardcoded off and is non-authoritative | `GET /transparency.report` |
 
 ## Security-relevant config and secrets
 
@@ -200,7 +199,7 @@ Sensitive claimed-mode audit events now include owner setup, login success/failu
 | `updates.manifest_url` | Canonical | `%LOCALAPPDATA%\BUSCore\config.json` | Outbound update-manifest location. |
 | `writes_enabled` | Canonical | `%LOCALAPPDATA%\BUSCore\config.json` `dev.writes_enabled`, with app state as runtime mirror and `%LOCALAPPDATA%\BUSCore\app\config.json` as legacy fallback only | Durable write gate now lives under the canonical root config file. |
 | `role`, `plan_only` | Canonical | `%LOCALAPPDATA%\BUSCore\config.json` `policy.*`, with `%LOCALAPPDATA%\BUSCore\app\config.json` as legacy fallback only | Commit-policy inputs, only strictly enforced when `BUS_POLICY_ENFORCE=1`. |
-| Google client ID / secret / refresh token | Canonical | OS keyring or `%LOCALAPPDATA%\BUSCore\secrets\secrets.json.enc` | OAuth and Drive access. |
+| Google client ID / secret / refresh token | Retained, unused | OS keyring where available, otherwise `%LOCALAPPDATA%\BUSCore\secrets\secrets.json.enc` | Saved by earlier versions. Not read at startup. |
 | Capability HMAC key | Canonical | `%LOCALAPPDATA%\BUSCore\state\capabilities_hmac.key` | Signs capability manifest. |
 | Manifest signing private key | External release secret | GitHub secret `BUSCORE_MANIFEST_SIGNING_PRIVATE_KEY` | Used by release mirror only to sign public manifest metadata; private material must stay outside the repo. |
 | Manifest signing public key | Canonical public key | `core/runtime/manifest_keys.py` | Ed25519 production public key pinned as `bus-core-prod-ed25519-2026-04-25`; safe to commit. |

@@ -25,7 +25,6 @@ Static inventory for A05: 164 application registrations, 162 distinct method/pat
 | `GET` | `/openapi.json`, `/docs`, `/docs/oauth2-redirect`, `/redoc` | Framework | Session for `/redoc`, otherwise public | API discovery. | FastAPI in `core/api/http.py` |
 | `GET` | `/ui` | Secondary | `session_guard` (not in `PUBLIC_PATHS`; see `API_CONTRACT.md` §6) | `307` redirect to `/ui/shell.html?v=buscore-<VERSION>`. | `core/api/http.py` |
 | `GET` | `/favicon.ico` | Canonical | Public | Bundled `Logo.ico` response. | `core/api/http.py` |
-| `GET` | `/ui/plugins/{plugin_id}`, `/ui/plugins/{plugin_id}/{resource_path:path}` | Secondary | Public prefix | Plugin handlers follow static mount. See contract §6. | `core/api/http.py` |
 | `GET` | `/health` | Canonical | Public (`PUBLIC_PATHS`) | Minimal reachability and `VERSION` probe. | `core/api/http.py` |
 | `GET` | `/session/token` | Canonical | Public (`PUBLIC_PATHS`) | Unclaimed `bus_session` bootstrap (`401 login_required` once claimed). | `core/api/http.py` |
 | `GET` | `/auth/state` | Canonical | Public (`PUBLIC_PATHS`) | Claimed/unclaimed auth bootstrap and role seeding. | `core/api/routes/auth.py` |
@@ -91,13 +90,9 @@ Static inventory for A05: 164 application registrations, 162 distinct method/pat
 
 | Method | Path(s) | Tier | Guard Summary | Handler |
 | --- | --- | --- | --- | --- |
-| `GET`, `POST`, `DELETE` | `/settings/google` | Operational | Token + `settings.read` (`GET`) / `settings.manage` + `require_writes` (`POST\|DELETE`) | `core/api/http.py` |
 | `GET`, `POST` | `/settings/reader` | Operational | Token + `settings.read` (`GET`) / `settings.manage` + `require_writes` (`POST`) | `core/api/http.py` |
-| `POST`, `GET` | `/oauth/google/start`, `/oauth/google/revoke`, `/oauth/google/status`, `/oauth/google/callback` | Operational | Token + `settings.manage` (`start`/`revoke`), `settings.read` (`status`); `session_guard` + signed `state` (`callback`) | `core/api/http.py` |
-| `POST`, `GET` | `/catalog/open`, `/catalog/next`, `/catalog/close`, `/index/state`, `/index/status`, `/drive/available_drives` | Operational | Token (+ `require_writes` on `POST` routes; no `require_permission`) | `core/api/http.py` |
 | `GET`, `POST` | `/policy` | Operational | Token + `settings.read` (`GET`) / `settings.manage` + `require_writes` (`POST`) | `core/api/http.py` |
 | `GET`, `POST` | `/plans`, `/plans/{plan_id}`, `/plans/{plan_id}/preview`, `/plans/{plan_id}/commit`, `/plans/{plan_id}/export` | Operational | Token + `system.admin` (+ `require_writes` on `POST`; `+ owner commit` on `commit`) | `core/api/http.py` |
-| `GET`, `POST` | `/plugins`, `/plugins/{service_id}/read`, `/plugins/{pid}/enable`, `/probe` | Operational | Token + `settings.read` (`GET /plugins`) / `system.admin` + `require_writes` (`POST`) | `core/api/http.py` |
 | `GET`, `POST` | `/capabilities`, `/transparency.report`, `/execTransform`, `/policy.simulate`, `/nodes.manifest.sync` | Operational | Token + `settings.read` (`GET`) / `system.admin` + `require_writes` (`POST`) | `core/api/http.py` |
 | `GET` | `/logs` | Operational | Token + `logs.read` | `core/api/http.py` |
 | `GET`, `POST` | `/local/available_drives`, `/local/validate_path`, `/open/local`, `/server/restart` | Operational | Token + `system.admin` (+ `require_writes` on `POST`) | `core/api/http.py` |

@@ -52,6 +52,6 @@ This plan documents **business invariants and API contracts** covered by the sui
 | Finance linkage/refund/profit contracts | `tests/api/test_finance_v1.py` |
 | Backup export/restore round-trip | `tests/backup/test_export.py`, `tests/backup/test_restore.py`, `tests/backup/test_smoke_backup_restore.py` |
 | Contacts API behavior | `tests/test_contacts.py` |
-| Plugin import guard / non-plugin rejection | `tests/test_plugin_import_guard.py` |
-| Local filesystem root containment | `tests/test_provider_paths.py` |
+| No plugin routes or startup discovery, including a discoverable test plugin | `tests/test_openapi_hygiene.py` |
+| Local filesystem root containment | `tests/test_path_safety.py`, `tests/test_reader_rid_security.py`, `tests/test_organizer_path_safety.py` |
 | DB path env handling | `tests/test_db_paths.py` |

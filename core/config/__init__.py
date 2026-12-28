@@ -17,22 +17,4 @@
 # You should have received a copy of the GNU Affero General Public License
 # along with TGC BUS Core.  If not, see <https://www.gnu.org/licenses/>.
 
-import json
-from typing import Any, Dict
-
-from core.appdb.paths import app_db_path
-
-
-__all__ = ["load_core_config"]
-
-
-def load_core_config() -> Dict[str, Any]:
-    """Legacy back-compat shim for plugin/test harness context, not app-runtime config."""
-    path = app_db_path().parent / "core_config.json"
-    if path.exists():
-        try:
-            return json.loads(path.read_text(encoding="utf-8"))
-        except Exception:
-            return {}
-    return {}
-
+"""Configuration package."""

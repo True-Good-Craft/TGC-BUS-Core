@@ -2,6 +2,61 @@
 
 ## [Unreleased]
 
+### Echo B6 discovery cleanup (1.4.4.51)
+- Removed the disconnected plugin discovery modules and their import allowlist. Replaced loader-only tests with a startup check using a discoverable sample plugin. The separate transform sandbox and Windows release signing are unchanged.
+
+### Repository hygiene, Echo B6 second batch (1.4.4.50)
+- Removed the disconnected legacy plugin launcher, loader, runtime and API modules, the `load_core_config` helper, and the unused plugin registry module and `config/plugins.json`. Nothing reached them; no behavior changes.
+- The newer plugin loader, security controls and their tests are unchanged and await separate review.
+- Public version 1.4.4 is unchanged. Internal revision advanced from `1.4.4.49` to `1.4.4.50`.
+
+### Repository hygiene, Echo B6 first batch (1.4.4.49)
+- Removed the abandoned plugin implementations and template in `plugins/` and `core/plugins_builtin/`. Nothing loaded them; no behavior changes.
+- Kept the `plugins/__init__.py` package marker for the retained sandbox runner. Plugin loader modules are not retired in this batch.
+- Corrected the transparency report and configuration wording in the current maps and data lifecycle notes.
+- Public version 1.4.4 is unchanged. Internal revision advanced from `1.4.4.48` to `1.4.4.49`.
+
+### Repository hygiene, Echo B5e (1.4.4.48)
+- Removed the unused provider adapters in `core/adapters/`, the catalog manager and the provider probe, with the `CatalogManager` and `PROBE_TIMEOUT_SEC` exports. Nothing in the application used them; no behavior changes.
+- Retired the four containment tests of the removed filesystem helper. The selector tests now use `tests/test_path_safety.py` and `core/utils/pathsafe.py` at the same tiers.
+- Public version 1.4.4 is unchanged. Internal revision advanced from `1.4.4.47` to `1.4.4.48`.
+
+### Repository hygiene, Echo B5d (1.4.4.47)
+- **Plugins are no longer loaded.** Startup does not discover or run code from `plugins/`, `plugins_user/` or the built-in plugin folders. A plugin placed there has no effect.
+- **Removed API routes:** `GET /plugins`, `POST /plugins/{service_id}/read`, `POST /plugins/{pid}/enable`, `POST /probe` and `/ui/plugins/*`. No screen called them.
+- `/capabilities` and `/transparency.report` keep their shape; the enabled-plugin list is empty. The local reader, organizer, plan, import and transform routes behave as before.
+- Plugin folders and settings files are left in place. Loader modules, plugin trees and the sandbox and transform routes are held for separate review.
+- Public version 1.4.4 is unchanged. Internal revision advanced from `1.4.4.46` to `1.4.4.47`.
+
+### Echo B5c API coverage (1.4.4.46)
+- Retired three tests of the removed Google delete and revoke handlers. The OpenAPI check now verifies that Google routes are absent and local drive discovery and both reporting endpoints remain documented.
+
+### Repository hygiene, Echo B5c (1.4.4.45)
+- **Removed API routes:** `GET /drive/available_drives`, `GET`/`POST`/`DELETE /settings/google`, `POST /oauth/google/start`, `GET /oauth/google/callback`, `POST /oauth/google/revoke` and `GET /oauth/google/status`. No screen called them.
+- **You can no longer delete or revoke Google values in BUS Core.** A client ID, client secret and refresh token saved earlier are left in local secret storage and are no longer read at startup. Local storage is separate from authorization at Google: revoke access from the Google account's third-party connections page.
+- `/capabilities` and `/transparency.report` keep their shape and no longer list the Google sign-in or Drive entries.
+- Removed the Google status parameter from the session-contract test; its assertions and the `/policy` case are unchanged.
+- Public version 1.4.4 is unchanged. Internal revision advanced from `1.4.4.44` to `1.4.4.45`.
+
+### Echo UI cleanup (1.4.4.44)
+- Removed the dormant JavaScript router and its three unused route files. Added checks for live route normalization and extended session coverage to GET /policy.
+
+### Repository hygiene, Echo B5 first batch (1.4.4.43)
+- **Removed API routes:** `POST /catalog/open`, `POST /catalog/next`, `POST /catalog/close`, `GET /index/state`, `POST /index/state` and `GET /index/status`. No screen called them. Anyone calling them directly now gets no such route. The three catalog routes already failed with a server error.
+- Retired the background indexer and its startup and shutdown steps. No indexing provider was registered, so it had nothing to index. Database import no longer stops and restarts it; locking, handle disposal, file replacement, journal archiving and error responses are unchanged.
+- An existing `data/index_state.json` is not deleted, read or written. `BUS_DISABLE_INDEX` no longer has any effect.
+- Removed two unused UI files, `js/lib/unit-preferences.js` and `assets/sidebar-icon-sheet.png`.
+- Removed indexer-only test setup. No assertion changed.
+- Public version 1.4.4 is unchanged. Internal revision advanced from `1.4.4.42` to `1.4.4.43`.
+
+### Repository hygiene, Echo B3 and B4 (1.4.4.42)
+- Retired the old console menu and plugin hub (`core/menu_spec.py`, `core/menu_render.py`, `core/plugins_hub.py`) and the modules only they or nothing used (`core/runtime_state.py`, `core/brand.py`, `core/system_check.py`, `core/config_validate.py`). No entry point ran them. The tray's Show Console action is unchanged.
+- Retired `core/retention.py`, which pruned old run folders and truncated logs but had no caller. Removing it changes no pruning behavior and deletes no data.
+- Retired `tests/test_retention.py` (two tests) with it. The test selector and its tests no longer use retention as an example owner; one parameter case is gone.
+- Kept `load_core_config`, `core/plugin_manager.py`, `core/plugin_api.py` and `core/_internal/runtime.py`: they are tied to the isolation, signing and permission code held for separate review. Stored files are unchanged, including `data/plugins_state.json`, which is still read.
+- Registered routes and the API schema's operation list were the same before and after. Retired files remain in Git history at commit `cf660f2`.
+- Public version 1.4.4 is unchanged. Internal revision advanced from `1.4.4.41` to `1.4.4.42`.
+
 ### Repository hygiene, Echo Wave B first batch (1.4.4.41)
 - Retired the command dispatcher (`core/bus/`) and its action card planner (`core/action_cards/planner.py`). The dispatcher could not be imported and nothing loaded it. The action card model stays because `core/policy/approvals.py` imports it.
 - Retired `core/audit.py` and the empty `core/audit/` package. Their only importer was the dispatcher. Authentication audit (`core/auth/audit.py`) is unchanged.

@@ -69,7 +69,6 @@ G4="$(
   {
     search_lines '(qty_base|\bqty\b|quantity_int|output_qty|qty_required|raw_qty)\s*:' core/ui/app.js
     search_lines '(qty_base|\bqty\b|quantity_int|output_qty|qty_required|raw_qty)\s*:' core/ui/js/cards
-    search_lines '(qty_base|\bqty\b|quantity_int|output_qty|qty_required|raw_qty)\s*:' core/ui/js/routes
     search_lines '(qty_base|\bqty\b|quantity_int|output_qty|qty_required|raw_qty)\s*:' core/ui/js/api
   } | awk 'NF' | sed 's|^\./||' | grep -Ev '^core/ui/js/token\.js:|^core/ui/js/lib/units\.js:|^core/ui/js/utils/measurement\.js:' || true
 )"

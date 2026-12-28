@@ -14,14 +14,25 @@ pytestmark = pytest.mark.unit
 REPO_ROOT = Path(__file__).resolve().parents[1]
 
 
-def test_legacy_router_uses_allowlisted_route_resolution() -> None:
-    router_js = (REPO_ROOT / "core" / "ui" / "js" / "router.js").read_text(encoding="utf-8")
+def test_live_router_uses_normalized_hash_keys() -> None:
+    app = (REPO_ROOT / "core/ui/app.js").read_text(encoding="utf-8")
+    routes = app.split("const ROUTES = {", 1)[1].split("};", 1)[0]
+    entries = [line.strip() for line in routes.splitlines() if line.strip()]
+    assert entries
+    for entry in entries:
+        # The empty key is the legacy inventory fallback.
+        assert re.fullmatch(r"'(?:#/[^']*)?':\s*\w+,?", entry), entry
+    assert "if (!hash.startsWith('#/')) hash = hash.replace(/^#/, '#/');" in app
+    assert "const canonical = normalizeHash(raw);" in app
+    assert "const hash = canonical;" in app
+    assert "const baseHash = detailMatch ? `#/${detailMatch[1]}` : canonical;" in app
+    assert "const fn = ROUTES[hash] || (detailMatch ? ROUTES[baseHash] : null);" in app
 
-    assert "const routes = Object.create(null);" in router_js
-    assert "Object.prototype.hasOwnProperty.call(routes, path)" in router_js
-    assert "const handler = resolveRoute(path);" in router_js
-    assert "typeof handler === 'function'" in router_js
-    assert "routes[path] || routes['/home']" not in router_js
+
+def test_dormant_router_files_stay_retired() -> None:
+    js = REPO_ROOT / "core/ui/js"
+    for name in ("router.js", "routes/home.js", "routes/inventory.js", "routes/manufacturing.js"):
+        assert not (js / name).exists(), name
 
 
 def test_shell_still_uses_app_js_as_canonical_router() -> None:

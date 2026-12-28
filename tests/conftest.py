@@ -32,7 +32,6 @@ _SESSION_INVENTORY_JOURNAL = str(_PYTEST_SESSION_ROOT / "journals" / "inventory.
 _SESSION_MANUFACTURING_JOURNAL = str(_PYTEST_SESSION_ROOT / "journals" / "manufacturing.jsonl")
 os.environ["BUS_INVENTORY_JOURNAL"] = _SESSION_INVENTORY_JOURNAL
 os.environ["BUS_MANUFACTURING_JOURNAL"] = _SESSION_MANUFACTURING_JOURNAL
-os.environ["BUS_DISABLE_INDEX"] = "1"
 os.environ["BUS_DEV"] = "0"
 
 
@@ -149,7 +148,6 @@ def _isolated_bus_client(
     monkeypatch.setenv("LOCALAPPDATA", str(local_app_data))
     monkeypatch.setenv("BUSCORE_HOME", str(root / "BusCoreHome"))
     monkeypatch.setenv("BUS_DEV", bus_dev)
-    monkeypatch.setenv("BUS_DISABLE_INDEX", "1")
     inventory_journal = os.environ.get("BUS_INVENTORY_JOURNAL")
     if not inventory_journal or inventory_journal == _SESSION_INVENTORY_JOURNAL:
         inventory_journal = str(root / "journals" / "inventory.jsonl")

@@ -19,10 +19,8 @@
 
 from __future__ import annotations
 
-import asyncio
 import base64
 import ctypes
-import hashlib
 import hmac
 import json
 import logging
@@ -39,7 +37,7 @@ from contextlib import asynccontextmanager
 from ctypes import wintypes
 from pathlib import Path
 from typing import Any, Dict, Generator, List, Optional
-from urllib.parse import urlencode, urlsplit
+from urllib.parse import urlsplit
 
 from fastapi import FastAPI
 from fastapi import (
@@ -57,7 +55,6 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.responses import RedirectResponse, Response
 
-import requests
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.middleware.cors import CORSMiddleware
 from starlette.middleware.trustedhost import TrustedHostMiddleware
@@ -80,8 +77,6 @@ from core.plans.preview import preview_plan
 from core.plans.store import get_plan, list_plans, save_plan
 from core.runtime.core_alpha import CoreAlpha
 from core.runtime.policy import PolicyDecision
-from core.runtime.probe import PROBE_TIMEOUT_SEC
-from core.secrets import SecretError, Secrets
 from core.version import VERSION
 from core.backup.crypto import MAX_BACKUP_UPLOAD_BYTES
 from core.utils.export import (
@@ -156,39 +151,6 @@ else:  # pragma: no cover - non-windows fallback
 logger = logging.getLogger(__name__)
 
 
-def _load_session_token() -> str:
-    return _load_or_create_token()
-
-
-def _b64u_encode(b: bytes) -> str:
-    return base64.urlsafe_b64encode(b).decode().rstrip("=")
-
-
-def _b64u_decode(s: str) -> bytes:
-    pad = "=" * (-len(s) % 4)
-    return base64.urlsafe_b64decode(s + pad)
-
-
-def _mk_state() -> str:
-    """
-    Create a per-flow state: base64url(nonce . hmac_sha256(session_token, nonce))
-    """
-
-    nonce = secrets.token_urlsafe(16).encode()
-    sig = hmac.new(_load_session_token().encode(), nonce, hashlib.sha256).digest()
-    return _b64u_encode(nonce + b"." + sig)
-
-
-def _check_state(state_b64: str) -> bool:
-    try:
-        blob = _b64u_decode(state_b64)
-        nonce, sig = blob.split(b".", 1)
-        expected = hmac.new(_load_session_token().encode(), nonce, hashlib.sha256).digest()
-        return hmac.compare_digest(sig, expected)
-    except Exception:
-        return False
-
-
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     app.state.startup_update_check_lock = threading.Lock()
@@ -203,8 +165,6 @@ async def lifespan(app: FastAPI):
     try:
         _buscore_writeflag_startup()
         ensure_core_initialized()
-        await _auto_index_if_stale()
-        await _start_indexer_event()
     except Exception:
         emit_telemetry("startup_failure", deduplicate=False)
         raise
@@ -213,18 +173,9 @@ async def lifespan(app: FastAPI):
     try:
         yield
     finally:
-        await _stop_indexer_event()
         lock = getattr(app.state, "db_owner_lock", None)
         if lock is not None:
             lock.release()
-
-
-INDEX_LOGGER = logging.getLogger(__name__)
-
-
-def _index_disabled() -> bool:
-    flag = os.environ.get("BUS_DISABLE_INDEX", "").strip().lower()
-    return flag in {"1", "true", "yes"}
 
 
 app = FastAPI(title="BUS Core", version=VERSION, lifespan=lifespan)
@@ -666,13 +617,6 @@ CORE: CoreAlpha | None = None
 RUN_ID: str = ""
 SESSION_TOKEN: str = ""
 LOG_FILE: Path | None = None
-_OAUTH_STATES: Dict[str, Dict[str, Any]] = {}
-BACKGROUND_INDEX_TASK: asyncio.Task | None = None
-INDEX_STOP_EVENT = threading.Event()
-INDEX_PAUSE_EVENT = threading.Event()
-INDEX_IDLE_EVENT = threading.Event()
-INDEX_IDLE_EVENT.set()
-INDEX_LOOP: asyncio.AbstractEventLoop | None = None
 
 
 def log(msg: str) -> None:
@@ -685,139 +629,6 @@ def log(msg: str) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("a", encoding="utf-8") as handle:
         handle.write(line + "\n")
-
-
-def _dispose_index_handles() -> None:
-    try:
-        dispose_engine()
-    except Exception:
-        if is_dev():
-            log("[index] pause: engine dispose failed (ignored)")
-
-
-def pause_indexer(timeout: float = 5.0) -> bool:
-    global BACKGROUND_INDEX_TASK
-    INDEX_STOP_EVENT.set()
-    INDEX_PAUSE_EVENT.set()
-    _dispose_index_handles()
-    task = BACKGROUND_INDEX_TASK
-    if task and not task.done():
-        deadline = time.time() + max(timeout, 0)
-        while time.time() < deadline:
-            if task.done():
-                break
-            if INDEX_IDLE_EVENT.wait(0.25):
-                break
-    INDEX_IDLE_EVENT.set()
-    return True
-
-
-def resume_indexer() -> None:
-    INDEX_STOP_EVENT.clear()
-    INDEX_PAUSE_EVENT.clear()
-
-
-def stop_indexer(timeout: float = 10.0) -> bool:
-    """Signal background indexer to stop and release DB handles."""
-    global BACKGROUND_INDEX_TASK
-    INDEX_STOP_EVENT.set()
-    INDEX_PAUSE_EVENT.set()
-    task = BACKGROUND_INDEX_TASK
-    loop = INDEX_LOOP
-    if task and not task.done() and loop and loop.is_running():
-        try:
-            loop.call_soon_threadsafe(task.cancel)
-        except Exception:  # Best-effort cancellation; shutdown waits on the authoritative idle signal.
-            pass
-    _dispose_index_handles()
-    deadline = time.time() + max(timeout, 0)
-    while time.time() < deadline:
-        if INDEX_IDLE_EVENT.wait(0.25):
-            break
-    INDEX_IDLE_EVENT.set()
-    if task and task.done():
-        BACKGROUND_INDEX_TASK = None
-    return True
-
-
-def start_indexer(initial_status: Optional[Dict[str, Any]] | None = None) -> None:
-    """Start the background indexer task if not already running."""
-    global BACKGROUND_INDEX_TASK, INDEX_LOOP
-    if _index_disabled():
-        INDEX_LOGGER.debug("[index] start skipped (BUS_DISABLE_INDEX)")
-        return
-    INDEX_STOP_EVENT.clear()
-    INDEX_PAUSE_EVENT.clear()
-    if BACKGROUND_INDEX_TASK and BACKGROUND_INDEX_TASK.done():
-        BACKGROUND_INDEX_TASK = None
-    if BACKGROUND_INDEX_TASK and not BACKGROUND_INDEX_TASK.done():
-        return
-
-    loop = INDEX_LOOP
-    if loop is None:
-        try:
-            loop = asyncio.get_running_loop()
-        except RuntimeError:
-            try:
-                loop = asyncio.get_event_loop()
-            except Exception:
-                loop = None
-        INDEX_LOOP = loop
-    if loop is None or not loop.is_running():
-        return
-
-    status = initial_status
-    if status is None:
-        try:
-            status = _index_status_payload(_broker())
-        except Exception as exc:
-            if is_dev():
-                log(f"[index] start failed: error={type(exc).__name__}")
-            return
-
-    def _spawn() -> None:
-        global BACKGROUND_INDEX_TASK
-        BACKGROUND_INDEX_TASK = asyncio.create_task(_run_background_index(status))
-
-    try:
-        loop.call_soon_threadsafe(_spawn)
-    except Exception as exc:
-        if is_dev():
-            log(f"[index] start scheduling failed: error={type(exc).__name__}")
-
-
-PLUGIN_UI_BASES = [
-    REPO_ROOT / "core" / "plugins_builtin",
-    REPO_ROOT / "plugins",
-    REPO_ROOT / "plugins_user",
-]
-
-
-def _resolve_plugin_ui_path(plugin_id: str, resource: str) -> Path | None:
-    safe_plugin = Path(plugin_id.strip("/"))
-    if safe_plugin.parts != (plugin_id,) and len(safe_plugin.parts) != 1:
-        return None
-    relative = Path(resource or "")
-    if relative.is_absolute():
-        return None
-    safe_resource = Path("index.html") if str(relative) == "" else relative
-    if any(part in ("..", "") for part in safe_resource.parts if part != ""):
-        safe_resource = Path("index.html")
-    for base in PLUGIN_UI_BASES:
-        ui_root = base / plugin_id / "ui"
-        try:
-            ui_root_resolved = ui_root.resolve(strict=False)
-        except FileNotFoundError:
-            continue
-        if not ui_root_resolved.exists() or not ui_root_resolved.is_dir():
-            continue
-        try:
-            candidate = resolve_path_under_roots(safe_resource, [ui_root_resolved])
-        except PathSafetyError:
-            continue
-        if candidate.exists() and candidate.is_file():
-            return candidate
-    return None
 
 
 @app.middleware("http")
@@ -1109,8 +920,6 @@ from core.api.routes import logs_api
 from core.api.routes.finance_api import router as finance_router
 from core.api.routes.ledger_api import public_router as ledger_public_router, router as ledger_router
 
-oauth = APIRouter()
-
 
 def _broker():
     return get_broker()
@@ -1339,15 +1148,6 @@ def app_import_commit(
 
     app.state.maintenance = True
     _log("starting")
-    try:
-        _log("stopping indexer")
-        stop_fn = getattr(app.state, "stop_indexer", None) or stop_indexer
-        stop_fn(timeout=10.0)
-        _log("indexer stopped")
-    except Exception:
-        if dev:
-            _log("warn: stop_indexer raised (ignored)")
-
     def _dispose_all():
         state = getattr(request.app, "state", None)
         eng = None
@@ -1395,11 +1195,6 @@ def app_import_commit(
         raise
     finally:
         app.state.maintenance = False
-        try:
-            start_fn = getattr(app.state, "start_indexer", None) or start_indexer
-            start_fn()
-        except Exception:  # Best-effort restart; restore/import result is already finalized.
-            pass
         try:
             if lock is not None and lock.locked():
                 lock.release()
@@ -1581,252 +1376,6 @@ def dev_ping_plugin():
     return {"ok": True}
 
 
-INDEX_STATE_PATH = os.path.join("data", "index_state.json")
-
-
-def _load_index_state() -> Dict[str, Any]:
-    try:
-        with open(INDEX_STATE_PATH, "r", encoding="utf-8") as handle:
-            data = json.load(handle)
-            if isinstance(data, dict):
-                if not isinstance(data.get("drive"), dict):
-                    data["drive"] = {}
-                if not isinstance(data.get("local"), dict):
-                    data["local"] = {}
-                return data
-    except Exception:  # Non-fatal fallback: missing/corrupt index state starts from an empty state.
-        pass
-    return {"drive": {}, "local": {}}
-
-
-def _save_index_state(state: Dict[str, Any]) -> None:
-    os.makedirs(os.path.dirname(INDEX_STATE_PATH), exist_ok=True)
-    tmp_path = INDEX_STATE_PATH + ".tmp"
-    with open(tmp_path, "w", encoding="utf-8") as handle:
-        json.dump(state, handle, ensure_ascii=False, separators=(",", ":"))
-    os.replace(tmp_path, INDEX_STATE_PATH)
-
-
-def compute_local_roots_signature(broker) -> str:
-    try:
-        roots = broker.service_call("local_fs", "status", {}).get("roots", [])
-    except Exception:
-        roots = []
-    normed = []
-    for root in roots:
-        if isinstance(root, str):
-            normed.append(os.path.normcase(os.path.normpath(root)))
-    payload = "|".join(sorted(normed))
-    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
-
-
-def _drive_start_page_token(broker) -> Dict[str, Any]:
-    try:
-        result = broker.service_call("google_drive", "get_start_page_token", {})
-    except Exception:
-        return {"ok": False, "token": None}
-    if not isinstance(result, dict):
-        return {"ok": False, "token": None}
-    token = result.get("token")
-    ok = bool(result.get("ok")) and bool(token)
-    return {"ok": ok, "token": token}
-
-
-def _index_status_payload(broker=None) -> Dict[str, Any]:
-    broker = broker or _broker()
-    state = _load_index_state()
-    if not isinstance(state, dict):
-        state = {"drive": {}, "local": {}}
-
-    drive_state = state.get("drive") if isinstance(state.get("drive"), dict) else {}
-    local_state = state.get("local") if isinstance(state.get("local"), dict) else {}
-
-    drive_provider = None
-    local_provider = None
-    if hasattr(broker, "get_provider"):
-        try:
-            drive_provider = broker.get_provider("google_drive")
-        except Exception:
-            drive_provider = None
-        try:
-            local_provider = broker.get_provider("local_fs")
-        except Exception:
-            local_provider = None
-    if drive_provider is None:
-        current_drive_token = drive_state.get("token") if isinstance(drive_state, dict) else None
-        last_drive_token = current_drive_token
-        drive_up_to_date = True
-    else:
-        drive_token_result = _drive_start_page_token(broker)
-        current_drive_token = drive_token_result.get("token")
-        last_drive_token = drive_state.get("token") if isinstance(drive_state, dict) else None
-        drive_up_to_date = bool(
-            drive_token_result.get("ok")
-            and current_drive_token
-            and last_drive_token
-            and current_drive_token == last_drive_token
-        )
-
-    if local_provider is None:
-        current_sig = local_state.get("roots_sig") if isinstance(local_state, dict) else None
-        last_sig = current_sig
-        local_up_to_date = True
-    else:
-        current_sig = compute_local_roots_signature(broker)
-        last_sig = local_state.get("roots_sig") if isinstance(local_state, dict) else None
-        local_up_to_date = bool(current_sig and last_sig and current_sig == last_sig)
-
-    return {
-        "drive": {
-            "current_token": current_drive_token,
-            "last_token": last_drive_token,
-            "up_to_date": drive_up_to_date,
-        },
-        "local": {
-            "current_sig": current_sig,
-            "last_sig": last_sig,
-            "up_to_date": local_up_to_date,
-        },
-        "overall_up_to_date": bool(drive_up_to_date and local_up_to_date),
-    }
-
-
-def _catalog_background_scan(broker, source: str, scope: str, label: str) -> bool:
-    stream_id = None
-    missing = [
-        name
-        for name in ("catalog_open", "catalog_next", "catalog_close")
-        if not hasattr(broker, name)
-    ]
-    if missing:
-        INDEX_LOGGER.debug(
-            f"[index] {label}: missing catalog methods; skipping scan"
-        )
-        return False
-    try:
-        opened = broker.catalog_open(
-            source,
-            scope,
-            {"recursive": True, "page_size": 500, "fingerprint": False},
-        )
-        stream_id = opened.get("stream_id") if isinstance(opened, dict) else None
-        if not stream_id:
-            log(f"[index] {label}: catalog_open failed")
-            return False
-        total = 0
-        while True:
-            if INDEX_STOP_EVENT.is_set() or INDEX_PAUSE_EVENT.is_set():
-                log(f"[index] {label}: stop requested")
-                return False
-            page = broker.catalog_next(stream_id, 500, 700)
-            if not isinstance(page, dict):
-                break
-            items = page.get("items")
-            if isinstance(items, list):
-                total += len(items)
-            if page.get("done"):
-                break
-        log(f"[index] {label}: indexed {total} items")
-        return True
-    except Exception as exc:
-        log(f"[index] {label}: error={type(exc).__name__}")
-        return False
-    finally:
-        if stream_id:
-            try:
-                broker.catalog_close(stream_id)
-            except Exception:  # Best-effort cleanup; catalog stream may already be closed.
-                pass
-
-
-def _background_index_worker(initial_status: Optional[Dict[str, Any]] = None) -> None:
-    INDEX_IDLE_EVENT.clear()
-    try:
-        if _index_disabled():
-            INDEX_LOGGER.debug("[index] background: disabled via BUS_DISABLE_INDEX")
-            return
-        if INDEX_PAUSE_EVENT.is_set() or INDEX_STOP_EVENT.is_set():
-            log("[index] background: pause requested (pre-start)")
-            _dispose_index_handles()
-            return
-
-        try:
-            broker = _broker()
-        except Exception as exc:
-            log(f"[index] background: broker_unavailable error={type(exc).__name__}")
-            return
-
-        if INDEX_STOP_EVENT.is_set() or INDEX_PAUSE_EVENT.is_set():
-            log("[index] background: stop requested (pre-start)")
-            _dispose_index_handles()
-            return
-
-        status = initial_status or _index_status_payload(broker)
-        drive_needed = not bool(status.get("drive", {}).get("up_to_date"))
-        local_needed = not bool(status.get("local", {}).get("up_to_date"))
-        if not drive_needed and not local_needed:
-            log("[index] background: already up-to-date")
-            return
-
-        log(
-            f"[index] background: start drive_needed={drive_needed} local_needed={local_needed}"
-        )
-
-        drive_success = True
-        local_success = True
-
-        if drive_needed:
-            drive_success = _catalog_background_scan(
-                broker, "google_drive", "allDrives", "Drive"
-            )
-        if local_needed:
-            local_success = _catalog_background_scan(
-                broker, "local_fs", "local_roots", "Local"
-            )
-
-        if drive_success and local_success:
-            updated = _index_status_payload(broker)
-            state = _load_index_state()
-            if not isinstance(state, dict):
-                state = {"drive": {}, "local": {}}
-            changed = False
-            drive_token = updated.get("drive", {}).get("current_token")
-            local_sig = updated.get("local", {}).get("current_sig")
-            if drive_token:
-                state.setdefault("drive", {})["token"] = drive_token
-                changed = True
-            if local_sig:
-                state.setdefault("local", {})["roots_sig"] = local_sig
-                changed = True
-            if changed:
-                state["updated_at"] = int(time.time())
-                try:
-                    _save_index_state(state)
-                    log("[index] background: state persisted")
-                except Exception as exc:
-                    log(f"[index] background: persist_failed error={type(exc).__name__}")
-            else:
-                log("[index] background: nothing to persist")
-        else:
-            log(
-                f"[index] background: incomplete drive_ok={drive_success} local_ok={local_success}"
-            )
-    finally:
-        _dispose_index_handles()
-        INDEX_IDLE_EVENT.set()
-
-
-async def _run_background_index(initial_status: Optional[Dict[str, Any]] = None) -> None:
-    if INDEX_STOP_EVENT.is_set() or INDEX_PAUSE_EVENT.is_set():
-        INDEX_IDLE_EVENT.set()
-        log("[index] background: paused; skipping run")
-        return
-    try:
-        await asyncio.to_thread(_background_index_worker, initial_status)
-    except Exception as exc:
-        log(f"[index] background: worker_exception error={type(exc).__name__}")
-
-
 def _decode_local_id(local_id: str) -> str:
     """Decode a local:<b64url(path)> identifier into an absolute path."""
 
@@ -1945,123 +1494,6 @@ def _with_run_id(payload: Dict[str, Any]) -> Dict[str, Any]:
     return payload
 
 
-def _prune_oauth_states() -> None:
-    if not _OAUTH_STATES:
-        return
-    now = time.time()
-    expired = [key for key, meta in _OAUTH_STATES.items() if meta.get("expires_at", 0) <= now]
-    for key in expired:
-        _OAUTH_STATES.pop(key, None)
-
-
-@app.get("/ui/plugins/{plugin_id}")
-@app.get("/ui/plugins/{plugin_id}/{resource_path:path}")
-def ui_plugin_asset(plugin_id: str, resource_path: str = "index.html") -> FileResponse:
-    path = _resolve_plugin_ui_path(plugin_id, resource_path)
-    if not path:
-        raise HTTPException(status_code=404, detail="ui_asset_not_found")
-    return FileResponse(path)
-
-
-def _load_google_client() -> tuple[str, str]:
-    client_id = Secrets.get("google_drive", "client_id")
-    client_secret = Secrets.get("google_drive", "client_secret")
-    if not client_id or not client_secret:
-        raise ValueError("missing_client")
-    return client_id, client_secret
-
-
-class GoogleStartIn(BaseModel):
-    redirect: str | None = None
-
-
-class GoogleSettingsIn(BaseModel):
-    client_id: str | None = None
-    client_secret: str | None = None
-
-
-class GoogleSettingsOut(BaseModel):
-    connected: bool
-    has_client_id: bool
-    client_id_mask: str | None
-    has_client_secret: bool
-
-
-def _mask_secret(value: Optional[str]) -> str | None:
-    if not value:
-        return None
-    return "..." + value[-4:]
-
-
-@protected.get("/settings/google", response_model=GoogleSettingsOut)
-def settings_google_get(
-    response: Response,
-    _permission=Depends(require_permission(PERMISSION_SETTINGS_READ)),
-) -> GoogleSettingsOut:
-    response.headers["Cache-Control"] = "no-store"
-
-    client_id = Secrets.get("google_drive", "client_id") or ""
-    client_secret = Secrets.get("google_drive", "client_secret") or ""
-    refresh_token = Secrets.get("google_drive", "oauth_refresh") or ""
-
-    has_client_id = bool(client_id)
-    has_client_secret = bool(client_secret)
-    connected = bool(refresh_token)
-
-    return GoogleSettingsOut(
-        connected=connected,
-        has_client_id=has_client_id,
-        client_id_mask=_mask_secret(client_id) if has_client_id else None,
-        has_client_secret=has_client_secret,
-    )
-
-
-@protected.post("/settings/google")
-def settings_google_post(
-    payload: GoogleSettingsIn,
-    response: Response,
-    _permission=Depends(require_permission(PERMISSION_SETTINGS_MANAGE)),
-    _writes: None = Depends(require_writes),
-) -> Dict[str, Any]:
-    response.headers["Cache-Control"] = "no-store"
-
-    updated: List[str] = []
-    try:
-        if payload.client_id is not None:
-            Secrets.set("google_drive", "client_id", payload.client_id)
-            updated.append("client_id")
-        if payload.client_secret is not None:
-            Secrets.set("google_drive", "client_secret", payload.client_secret)
-            updated.append("client_secret")
-    except SecretError as exc:
-        raise HTTPException(status_code=500, detail="secret_store_error") from exc
-
-    if updated:
-        log(f"settings.google updated: fields={','.join(updated)}")
-
-    return {"ok": True}
-
-
-@protected.delete("/settings/google")
-def settings_google_delete(
-    response: Response,
-    _permission=Depends(require_permission(PERMISSION_SETTINGS_MANAGE)),
-    _writes: None = Depends(require_writes),
-) -> Dict[str, Any]:
-    response.headers["Cache-Control"] = "no-store"
-
-    for key in ("client_id", "client_secret", "oauth_refresh"):
-        try:
-            Secrets.delete("google_drive", key)
-        except SecretError as exc:
-            if str(exc) == "Secret not found":
-                continue
-            raise HTTPException(status_code=500, detail="secret_delete_error") from exc
-
-    log("settings.google cleared")
-    return {"ok": True}
-
-
 @protected.get("/settings/reader", response_model=None)
 def get_reader_settings(
     _permission=Depends(require_permission(PERMISSION_SETTINGS_READ)),
@@ -2092,228 +1524,6 @@ def post_reader_settings(
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
     return {"ok": True, "settings": _reader_load()}
-
-
-@protected.post("/catalog/open", response_model=None)
-def catalog_open(body: Dict[str, Any], _writes: None = Depends(require_writes)):
-    src = body.get("source") if isinstance(body, dict) else None
-    scope = body.get("scope") if isinstance(body, dict) else None
-    opts = body.get("options") if isinstance(body, dict) else None
-    if not src or not scope:
-        raise HTTPException(status_code=400, detail="missing source/scope")
-    options = opts if isinstance(opts, dict) else {}
-    return _broker().catalog_open(src, scope, options)
-
-
-@protected.post("/catalog/next", response_model=None)
-def catalog_next(body: Dict[str, Any], _writes: None = Depends(require_writes)):
-    payload = body if isinstance(body, dict) else {}
-    sid = payload.get("stream_id")
-    max_items = int(payload.get("max_items", 500) or 500)
-    time_budget_ms = int(payload.get("time_budget_ms", 700) or 700)
-    if not sid:
-        raise HTTPException(status_code=400, detail="missing stream_id")
-    return _broker().catalog_next(str(sid), max_items, time_budget_ms)
-
-
-@protected.post("/catalog/close", response_model=None)
-def catalog_close(body: Dict[str, Any], _writes: None = Depends(require_writes)):
-    payload = body if isinstance(body, dict) else {}
-    sid = payload.get("stream_id")
-    if not sid:
-        raise HTTPException(status_code=400, detail="missing stream_id")
-    return _broker().catalog_close(str(sid))
-
-
-@protected.get("/index/state", response_model=None)
-def index_state_get():
-    return _load_index_state()
-
-
-@protected.post("/index/state", response_model=None)
-def index_state_set(
-    body: Dict[str, Any] = Body(default={}),
-    _writes: None = Depends(require_writes),
-):  # type: ignore[assignment]
-    state = _load_index_state()
-    payload = body if isinstance(body, dict) else {}
-    for key in ("drive", "local"):
-        if key in payload and isinstance(payload[key], dict):
-            state[key] = payload[key]
-    state["updated_at"] = int(time.time())
-    _save_index_state(state)
-    return {"ok": True, "state": state}
-
-
-@protected.get("/index/status", response_model=None)
-def index_status():
-    broker = _broker()
-    return _index_status_payload(broker)
-
-
-async def _auto_index_if_stale() -> None:
-    global BACKGROUND_INDEX_TASK, INDEX_LOOP
-    if _index_disabled():
-        INDEX_LOGGER.debug("[index] background: startup skip (BUS_DISABLE_INDEX)")
-        return
-    INDEX_LOOP = asyncio.get_running_loop()
-    try:
-        status = _index_status_payload(_broker())
-    except Exception as exc:
-        log(f"[index] background: status_check_failed error={type(exc).__name__}")
-        return
-    if INDEX_STOP_EVENT.is_set() or INDEX_PAUSE_EVENT.is_set():
-        log("[index] background: startup skip (paused)")
-        return
-    if status.get("overall_up_to_date"):
-        log("[index] background: startup skip (up-to-date)")
-        return
-    if BACKGROUND_INDEX_TASK and not BACKGROUND_INDEX_TASK.done():
-        return
-    log("[index] background: scheduling startup refresh")
-    BACKGROUND_INDEX_TASK = asyncio.create_task(_run_background_index(status))
-
-
-@protected.get("/drive/available_drives", response_model=None)
-def drive_available_drives() -> Dict[str, Any]:
-    return _broker().service_call("google_drive", "list_drives", {})
-
-
-@oauth.post("/oauth/google/start", response_model=None)
-def oauth_google_start(
-    body: GoogleStartIn | None = Body(default=None),
-    _permission=Depends(require_permission(PERMISSION_SETTINGS_MANAGE)),
-    _ctx=Depends(require_token_ctx),
-):
-    _prune_oauth_states()
-    payload = body or GoogleStartIn()
-    try:
-        client_id, _ = _load_google_client()
-    except ValueError:
-        error_response = JSONResponse({"error": "missing_client"}, status_code=400)
-        error_response.headers["Cache-Control"] = "no-store"
-        return error_response
-
-    redirect_uri = "http://127.0.0.1:8765/oauth/google/callback"
-    if payload.redirect:
-        candidate = str(payload.redirect).strip()
-        if candidate:
-            redirect_uri = candidate
-
-    state = _mk_state()
-    _OAUTH_STATES[state] = {
-        "redirect": redirect_uri,
-        "expires_at": time.time() + 600,
-    }
-
-    params = {
-        "client_id": client_id,
-        "redirect_uri": redirect_uri,
-        "response_type": "code",
-        "scope": "https://www.googleapis.com/auth/drive.readonly",
-        "access_type": "offline",
-        "include_granted_scopes": "true",
-        "prompt": "consent",
-        "state": state,
-    }
-    auth_url = "https://accounts.google.com/o/oauth2/v2/auth?" + urlencode(params)
-    response = JSONResponse({"auth_url": auth_url, "state": state})
-    response.headers["Cache-Control"] = "no-store"
-    return response
-
-
-@oauth.get("/oauth/google/callback", response_model=None)
-def oauth_google_callback(request: Request):
-    code = request.query_params.get("code")
-    state = request.query_params.get("state")
-    if not state or not _check_state(state):
-        raise HTTPException(status_code=HTTP_401_UNAUTHORIZED, detail={"error": "unauthorized"})
-
-    if not code:
-        raise HTTPException(status_code=400, detail="Missing code")
-
-    _prune_oauth_states()
-    meta = _OAUTH_STATES.pop(state, None)
-    if not meta:
-        raise HTTPException(status_code=HTTP_401_UNAUTHORIZED, detail={"error": "unauthorized"})
-
-    try:
-        client_id, client_secret = _load_google_client()
-    except ValueError:
-        raise HTTPException(status_code=400, detail="missing_client") from None
-
-    default_redirect = "http://127.0.0.1:8765/oauth/google/callback"
-    redirect_uri = str(meta.get("redirect") or default_redirect)
-    data = {
-        "code": code,
-        "client_id": client_id,
-        "client_secret": client_secret,
-        "redirect_uri": redirect_uri,
-        "grant_type": "authorization_code",
-    }
-
-    try:
-        response = requests.post(
-            "https://oauth2.googleapis.com/token",
-            data=data,
-            timeout=5,
-        )
-        response.raise_for_status()
-        payload = response.json()
-    except Exception as exc:  # pragma: no cover - network failure path
-        raise HTTPException(status_code=502, detail="oauth_exchange_failed") from exc
-
-    refresh_token = payload.get("refresh_token")
-    if not refresh_token:
-        raise HTTPException(status_code=400, detail="missing_refresh_token")
-
-    try:
-        Secrets.set("google_drive", "oauth_refresh", refresh_token)
-    except SecretError as exc:
-        raise HTTPException(status_code=500, detail="secret_store_error") from exc
-
-    return RedirectResponse(url="/ui?connected=google_drive", status_code=302)
-
-
-@oauth.post("/oauth/google/revoke", response_model=None)
-def oauth_google_revoke(
-    _permission=Depends(require_permission(PERMISSION_SETTINGS_MANAGE)),
-    _ctx=Depends(require_token_ctx),
-):
-    token = Secrets.get("google_drive", "oauth_refresh")
-    if token:
-        try:
-            requests.post(
-                "https://oauth2.googleapis.com/revoke",
-                data={"token": token},
-                timeout=5,
-            )
-        except Exception:  # Best-effort remote revoke; local credential deletion still runs.
-            pass
-        try:
-            Secrets.delete("google_drive", "oauth_refresh")
-        except SecretError as exc:
-            if str(exc) != "Secret not found":
-                raise HTTPException(status_code=500, detail="secret_delete_error") from exc
-    try:
-        get_broker().clear_provider_cache("google_drive")
-    except Exception:  # Cache invalidation is best-effort after credential deletion.
-        pass
-    response = JSONResponse({"ok": True})
-    response.headers["Cache-Control"] = "no-store"
-    return response
-
-
-@oauth.get("/oauth/google/status", response_model=None)
-def oauth_google_status(
-    _permission=Depends(require_permission(PERMISSION_SETTINGS_READ)),
-    _ctx=Depends(require_token_ctx),
-):
-    token = Secrets.get("google_drive", "oauth_refresh")
-    connected = bool(token)
-    response = JSONResponse({"connected": connected})
-    response.headers["Cache-Control"] = "no-store"
-    return response
 
 
 @protected.get("/policy")
@@ -2404,124 +1614,6 @@ def plans_export(
     if not plan:
         raise HTTPException(status_code=404, detail="plan_not_found")
     return JSONResponse(_safe_plan_dump(plan))
-
-
-@protected.get("/plugins")
-def plugins(_permission=Depends(require_permission(PERMISSION_SETTINGS_READ))) -> Dict[str, Any]:
-    core = _require_core()
-    out = core.plugin_list()
-    return _with_run_id({"plugins": out})
-
-
-def _get_plugin_by_id(service_id: str):
-    try:
-        from core.plugins.loader import get_plugin  # type: ignore
-    except Exception:
-        return None
-    return get_plugin(service_id)
-
-
-@protected.post("/plugins/{service_id}/read", response_model=None)
-def plugin_read(
-    service_id: str,
-    body: Dict[str, Any] = Body(default={}),
-    _permission=Depends(require_permission(PERMISSION_SYSTEM_ADMIN)),
-    _writes: None = Depends(require_writes),
-):  # type: ignore[assignment]
-    plugin = _get_plugin_by_id(service_id)
-    if not plugin or not hasattr(plugin, "read"):
-        raise HTTPException(status_code=404, detail="plugin or op not found")
-    try:
-        from core.plugins.loader import plugin_descriptor  # type: ignore
-    except Exception:
-        descriptor = None
-    else:
-        descriptor = plugin_descriptor(service_id)
-    if descriptor and not bool(descriptor.get("enabled", True)):
-        raise HTTPException(status_code=403, detail="plugin_disabled")
-    op = body.get("op") if isinstance(body, dict) else None
-    params = body.get("params") if isinstance(body, dict) else None
-    if not isinstance(params, dict):
-        params = {}
-    try:
-        return plugin.read(op, params)
-    except Exception as exc:
-        raise HTTPException(status_code=400, detail=f"read failed: {type(exc).__name__}") from exc
-
-
-@protected.post("/plugins/{pid}/enable", response_model=None)
-def plugin_enable(
-    pid: str,
-    body: Dict[str, Any] = Body(default={}),
-    _permission=Depends(require_permission(PERMISSION_SYSTEM_ADMIN)),
-    _writes: None = Depends(require_writes),
-):  # type: ignore[assignment]
-    try:
-        from core.plugins.loader import (  # type: ignore
-            get_plugin,
-            plugin_descriptor,
-            set_plugin_enabled,
-        )
-    except Exception as exc:  # pragma: no cover - loader import failure
-        raise HTTPException(status_code=500, detail="plugin_toggle_unavailable") from exc
-
-    plugin = get_plugin(pid)
-    descriptor = plugin_descriptor(pid)
-    if not plugin and descriptor is None:
-        raise HTTPException(status_code=404, detail="plugin_not_found")
-
-    enabled_flag = True
-    if isinstance(body, dict) and "enabled" in body:
-        enabled_flag = bool(body.get("enabled"))
-
-    set_plugin_enabled(pid, enabled_flag)
-    descriptor = plugin_descriptor(pid) or {"enabled": enabled_flag}
-    return {"ok": True, "id": pid, "enabled": bool(descriptor.get("enabled", True))}
-
-
-@protected.post("/probe")
-def probe(
-    body: Any = Body(default=None),
-    _permission=Depends(require_permission(PERMISSION_SYSTEM_ADMIN)),
-    _writes: None = Depends(require_writes),
-) -> Dict[str, Any]:
-    core = _require_core()
-    services: List[str]
-    if body is None:
-        services = sorted({svc for item in core.plugin_list() for svc in item.get("services", [])})
-    elif isinstance(body, dict) and isinstance(body.get("services"), list):
-        services = [str(s) for s in body.get("services", [])]
-    elif isinstance(body, list):
-        services = [str(s) for s in body]
-    else:
-        services = []
-    results = core.probe_services(services)
-    if "reader" in services:
-        plugin = _get_plugin_by_id("reader")
-        if plugin and hasattr(plugin, "probe"):
-            try:
-                probe_result = plugin.probe()
-            except Exception as exc:
-                probe_result = {
-                    "ok": False,
-                    "detail": "probe_exception",
-                    "error": type(exc).__name__,
-                }
-            results["reader"] = probe_result
-            try:
-                registry.update_from_probe(
-                    "reader",
-                    ["catalog.list", "catalog.search"],
-                    probe_result,
-                )
-            except Exception as exc:
-                logger.warning("registry_probe_update_failed class=%s", type(exc).__name__)
-    payload = {
-        "bootstrap": core.bootstrap,
-        "results": results,
-        "probe_timeout_sec": PROBE_TIMEOUT_SEC,
-    }
-    return _with_run_id(payload)
 
 
 @protected.get("/capabilities")
@@ -2687,34 +1779,12 @@ app.include_router(
     dependencies=[Depends(require_token_ctx), Depends(require_dev)],
 )
 
-app.include_router(oauth)
 app.include_router(protected)
-
-async def _start_indexer_event() -> None:
-    try:
-        app.state.start_indexer()
-        if is_dev():
-            log("[index] control: started in worker")
-    except Exception:
-        if is_dev():
-            log("[index] control: start failed (ignored)")
-
-
-async def _stop_indexer_event() -> None:
-    try:
-        app.state.stop_indexer()
-    except Exception:  # Best-effort shutdown; indexer may already be stopped.
-        pass
-
 
 # Canonical HTTP runtime surface. Native entry is launcher.py; containers use
 # `uvicorn core.api.http:create_app --factory`.
 def create_app():
     init_app_state(app)
-    app.state.pause_indexer = pause_indexer
-    app.state.resume_indexer = resume_indexer
-    app.state.stop_indexer = stop_indexer
-    app.state.start_indexer = start_indexer
     if not getattr(app.state, "_domain_routes_registered", False):
         app.include_router(items_router, prefix="/app")
         app.include_router(vendors_router, prefix="/app")

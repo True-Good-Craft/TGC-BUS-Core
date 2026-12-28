@@ -85,7 +85,7 @@ Marker-only selection (`pytest -m ...`) remains advisory pending deterministic t
 
 ## Local test selection
 
-From the repository root, use `python scripts/select_tests.py --worktree` for staged, unstaged and untracked changes against HEAD. In a shared working tree, supply all paths for the assignment explicitly, including both sides of renames. For example, `python scripts/select_tests.py core/retention.py tests/test_retention.py` prints a JSON plan. It does not execute tests or grant access.
+From the repository root, use `python scripts/select_tests.py --worktree` for staged, unstaged and untracked changes against HEAD. In a shared working tree, supply all paths for the assignment explicitly, including both sides of renames. For example, `python scripts/select_tests.py core/runtime/windows_tray.py tests/test_windows_tray.py` prints a JSON plan. It does not execute tests or grant access.
 
 - Treat the reported level as a **floor**. A permission change in an otherwise familiar route still requires `--minimum T3`. Include every affected consumer and apply the risk rules above. Only use `--internal-bump` with an explicit path list after verifying the sole version edit is INTERNAL_VERSION.
 - The small source-to-test map covers selected local components. Unknown paths, missing test targets and critical paths default to the full suite. An empty or invalid input fails without a recommendation. Test categories are advisory.

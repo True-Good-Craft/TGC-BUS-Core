@@ -23,7 +23,6 @@ DOCS = {
 }
 # (component, risk floor, owning tests)
 OWNERS = {
-    "core/retention.py": ("retention", 1, ("tests/test_retention.py",)),
     "core/runtime/windows_tray.py": ("tray", 1, ("tests/test_windows_tray.py",)),
     "core/ui/js/theme.js": ("theme", 2, ("tests/test_ui_router_security.py", "tests/test_managed_bus_link.py")),
     "core/ui/css/app.css": ("theme", 2, ("tests/test_ui_router_security.py", "tests/test_frontend_injection_security.py")),
