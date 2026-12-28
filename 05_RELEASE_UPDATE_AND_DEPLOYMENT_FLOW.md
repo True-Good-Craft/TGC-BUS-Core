@@ -44,6 +44,7 @@ The Windows build probes pywin32 tray bindings and PyInstaller. BUS-Core.spec em
 | Windows version metadata for a build | Build output, not a version authority | `scripts/build_core.ps1` (defaults to `VERSION`; an unsigned `-Version` override can differ) | `build/version-info/_win_version_info.txt` |
 | Preserved prior outputs | Kept until the owner removes them | `scripts/build_core.ps1` | `dist-previous/<UTC time>/` |
 | Bundled UI/license assets | Canonical | `BUS-Core.spec` | Embedded in PyInstaller artifact |
+| Third-party notices | Build output | `scripts/collect_windows_notices.py` | `build/notices/`, then `license/third-party/` in the ZIP only |
 | Docker image | Canonical | `Dockerfile`, `.github/workflows/publish-image.yml` | GHCR tags `latest` and `:<sha>`, by [manual owner publication](#docker-image-publication) only |
 | Container runtime | Canonical | `docker-compose.yml` | Publishes `127.0.0.1:8765:8765` by default, persists `/data/app.db` |
 
@@ -55,7 +56,7 @@ The Windows build probes pywin32 tray bindings and PyInstaller. BUS-Core.spec em
 4. `scripts/build_core.ps1` reads `VERSION` from `core/version.py` unless an explicit override is passed, validates `X.Y.Z`, runs the hash-locked install command on every build (including after the release gate has run its own install), clears `build/` and preserves or discards `dist/` only after environment validation (see [build outputs and recovery](#build-outputs-and-recovery)), writes its own Windows version metadata under `build/version-info/`, builds the one-file EXE, copies `dist/BUS-Core.exe` to `dist/BUS-Core-<VERSION>.exe`, requires identical hashes, inspects the versioned copy and checks its version resource. `-Release` and `-Sign` refuse a `-Version` override. An approved build must decide whether prior outputs are preserved or discarded before execution.
 5. Without `-Sign`, `-Bundle`, or `-Release`, the script remains the normal build path and stops after the versioned EXE copy.
 6. `scripts/build_core.ps1 -Release` now performs the local release build boundary: it builds the versioned EXE, accesses the Windows certificate provider, contacts the configured timestamp service while signing, signs only `dist/BUS-Core-<VERSION>.exe`, verifies Authenticode validity and the signer thumbprint `55474AA9A2D562022A6590D487045E069457F985`, optionally verifies through `signtool`, and bundles `dist/BUS-Core-<VERSION>.zip`.
-7. The release ZIP is created from a clean staging folder and contains only the signed versioned EXE, `README.md`, and `license/` at the ZIP root. Packaging copies the canonical root `SOT.md` to `license/SOT.md`, avoiding a divergent source-tree copy. `scripts/verify_release_artifact.py` then requires exactly one EXE, `README.md` and `license/SOT.md` with those exact names, rejects other root entries including empty folders, inspects the extracted EXE and compares its hash with the release EXE.
+7. The release ZIP is created from a clean staging folder and contains only the signed versioned EXE, `README.md`, and `license/` at the ZIP root. Packaging copies the canonical root `SOT.md` to `license/SOT.md`, avoiding a divergent source-tree copy. `scripts/verify_release_artifact.py` then requires exactly one EXE, `README.md` and `license/SOT.md` with those exact names, rejects other root entries including empty folders, inspects the extracted EXE and compares its hash with the release EXE. It also requires the collected [third-party notices](#third-party-notices) unchanged.
 8. The script does not store or automate signing passwords/PINs; any required credential entry remains in the Windows certificate-provider / `signtool` prompt flow.
 9. GitHub release creation, Lighthouse/R2 mirroring, manifest signing, and manifest publication remain outside `scripts/build_core.ps1`.
 10. `scripts/release-check.ps1` is the governed clean Windows gate: it creates a Python 3.11 environment, may contact configured package indexes while installing hash-locked runtime/test graphs, runs compile/tests/governance/isolated local launch smoke, and performs an unsigned build by default or the certificate/timestamp-using signed bundle path only with its separately approved release option.
@@ -184,7 +185,7 @@ This is the order of owner decisions and operator actions for a Windows release.
 | 3 | The owner decides whether to preserve or discard the current `dist/`. Preserve is the default. | The decision, recorded before running. |
 | 4 | The owner approves package index access for the gate. | The approval. |
 | 5 | The owner approves release mode, which includes certificate and timestamp access. Run `scripts\release-check.ps1 -Release`. | `[INFO] Source commit`, `[INFO] Trace base`, `[INFO] Canonical VERSION`, and `[INFO] Preserved prior dist/ at` if outputs existed. Any `[BLOCKED]` or `[UNKNOWN]` line stops the run before anything is installed. |
-| 6 | Watch the checks that run before signing. | `[PASS] Launch smoke (unsigned-versioned)`. Nothing is signed yet. |
+| 6 | Watch the checks that run before signing. | `[PASS] Launch smoke (unsigned-versioned)` and, from the [notice collection](#third-party-notices), `[NOTICES] ... (complete)`. Nothing is signed yet. |
 | 7 | **Signing.** After `[INFO] Signing versioned EXE`, respond to any prompt from the certificate provider. If it fails or you are unsure, stop. | Nothing is retried automatically. |
 | 8 | Watch the checks on the signed file. | `[PASS] Launch smoke (signed-versioned)`, ZIP verification with SHA-256, `[PASS] Signature verified`, `[PASS] Bundle complete`, `[PASS] Release check passed`. |
 | 9 | Keep the ZIP, its [build record](#build-record) and the [gate receipt](#gate-receipt-and-handoff). `dist/BUS-Core.exe` stays unsigned and is not distributed. | `[INFO] Build record written` and `[INFO] Release gate receipt written`. The record's commit matches step 2, `signed` is true, and it lists the ZIP SHA-256. |
@@ -199,6 +200,16 @@ The workflow starts on `release: published`. Do not assume that marking a releas
 ### Unsigned bundles and signed release outputs
 
 `scripts/build_core.ps1 -Bundle` without signing writes `dist/BUS-Core-<VERSION>-unsigned.zip`. Only a signed build writes `dist/BUS-Core-<VERSION>.zip`. The name alone is not evidence of signing. Attach only the ZIP from a completed release run, identified by its recorded SHA-256. An unsigned bundle is never a release asset.
+
+### Third-party notices
+
+With `-Bundle` or `-Release`, `scripts/collect_windows_notices.py` runs after the unsigned launch smoke and before signing. It reads `PKG-00.toc` and `PYZ-00.toc` from the build, maps each packed file to an installed distribution, the Python runtime or a component in `scripts/windows_notice_sources.json`, and writes `build/notices/`. The bundle copies that folder to `license/third-party/`, and ZIP verification compares the two.
+
+A signed build stops with `[FAIL] Third-party notices are incomplete` when a required text is missing, altered or for another version, or a packed file cannot be attributed. Each problem is listed on a `[NOTICES]` line. An unsigned build continues and marks the folder incomplete.
+
+To supply a missing text, put the upstream file unchanged under `scripts/` and add its `path`, `sha256`, `for_version` and `origin` to that component's `supplied` list. `for_version` is the Python version for runtime libraries and the package version for `cryptography` and `pydantic-core`. Do not write or summarise licence text.
+
+**Current state:** no supplied texts are recorded, so a signed build stops at this step until they are. The source preflight does not report this early.
 
 ### After a failure
 

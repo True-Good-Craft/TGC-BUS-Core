@@ -23,6 +23,11 @@ REQUIRED_ARCHIVE_ENTRIES = {
     "core/ui/shell.html",
     "license/SOT.md",
 }
+# Installed versions refuse to extract an update ZIP with more entries than this
+# (core/services/update_extract.py).
+MAX_ZIP_ENTRIES = 256
+NOTICE_PREFIX = "license/third-party/"
+NOTICE_MANIFEST = "MANIFEST.json"
 
 
 class VerificationError(RuntimeError):
@@ -76,15 +81,71 @@ def inspect_executable(
     }
 
 
+def _check_notices(
+    archive: zipfile.ZipFile, notices_dir: Path, require_complete: bool
+) -> dict[str, Any]:
+    """The ZIP must hold the collected notice folder, unchanged and nothing more."""
+    try:
+        manifest = json.loads((notices_dir / NOTICE_MANIFEST).read_text(encoding="utf-8"))
+        components = manifest["components"]
+        complete = manifest["complete"] is True and not manifest["problems"]
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        raise VerificationError(f"collected notice manifest is unreadable: {exc}") from exc
+    if require_complete and not complete:
+        named = sorted({str(item.get("component")) for item in manifest.get("problems", [])})
+        raise VerificationError(f"third-party notices are incomplete: {', '.join(named) or 'not marked complete'}")
+
+    expected = {
+        NOTICE_PREFIX + path.relative_to(notices_dir).as_posix(): _sha256(path)
+        for path in notices_dir.rglob("*")
+        if path.is_file()
+    }
+    listed = {NOTICE_PREFIX + item["path"]: item["sha256"].upper() for c in components for item in c["files"]}
+    stale = sorted(name for name, digest in listed.items() if expected.get(name) != digest)
+    if stale:
+        raise VerificationError(f"collected notices differ from their manifest: {', '.join(stale)}")
+
+    found: dict[str, zipfile.ZipInfo] = {}
+    for info in archive.infolist():
+        name = info.filename.replace("\\", "/")
+        if not name.casefold().startswith(NOTICE_PREFIX) or name.endswith("/"):
+            continue
+        if name.casefold() in {other.casefold() for other in found}:
+            raise VerificationError(f"ZIP has more than one entry for: {name}")
+        found[name] = info
+    missing = sorted(set(expected) - set(found))
+    if missing:
+        raise VerificationError(f"ZIP is missing third-party notices: {', '.join(missing)}")
+    extra = sorted(set(found) - set(expected))
+    if extra:
+        raise VerificationError(f"ZIP has unlisted third-party notices: {', '.join(extra)}")
+    altered = sorted(
+        name for name, info in found.items()
+        if hashlib.sha256(archive.read(info)).hexdigest().upper() != expected[name]
+    )
+    if altered:
+        raise VerificationError(f"ZIP has altered third-party notices: {', '.join(altered)}")
+    return {"files": len(expected), "complete": complete}
+
+
 def inspect_zip(
     path: Path,
     *,
     expected_exe_name: str,
     expected_exe_source: Path | None = None,
+    notices_dir: Path | None = None,
+    require_complete_notices: bool = False,
     reader_factory: Callable[[Path], Any] | None = None,
 ) -> dict[str, Any]:
+    if require_complete_notices and notices_dir is None:
+        raise VerificationError("complete notices were required but no collected notice folder was given")
     path = path.resolve(strict=True)
+    notices: dict[str, Any] | str = "not checked"
     with zipfile.ZipFile(path) as archive:
+        if len(archive.infolist()) > MAX_ZIP_ENTRIES:
+            raise VerificationError(
+                f"ZIP has {len(archive.infolist())} entries; installed versions accept at most {MAX_ZIP_ENTRIES}"
+            )
         entries = [item.filename.replace("\\", "/") for item in archive.infolist()]
         names = {name for name in entries if not name.endswith("/")}
         required = (expected_exe_name, "README.md", "license/SOT.md")
@@ -125,6 +186,9 @@ def inspect_zip(
             if exe_result["sha256"] != source_hash:
                 raise VerificationError("ZIP executable hash does not match the release executable")
 
+        if notices_dir is not None:
+            notices = _check_notices(archive, notices_dir.resolve(strict=True), require_complete_notices)
+
     return {
         "artifact": str(path),
         "bytes": path.stat().st_size,
@@ -132,6 +196,7 @@ def inspect_zip(
         "files": sorted(names),
         "embedded_executable_bytes": exe_info.file_size,
         "embedded_executable_sha256": exe_result["sha256"],
+        "third_party_notices": notices,
     }
 
 
@@ -146,6 +211,8 @@ def _parser() -> argparse.ArgumentParser:
     zip_parser.add_argument("path", type=Path)
     zip_parser.add_argument("--expected-exe", required=True)
     zip_parser.add_argument("--expected-exe-source", type=Path)
+    zip_parser.add_argument("--notices-dir", type=Path, help="collected notice folder the ZIP must hold")
+    zip_parser.add_argument("--require-complete-notices", action="store_true")
     return parser
 
 
@@ -159,6 +226,8 @@ def main() -> int:
                 args.path,
                 expected_exe_name=args.expected_exe,
                 expected_exe_source=args.expected_exe_source,
+                notices_dir=args.notices_dir,
+                require_complete_notices=args.require_complete_notices,
             )
     except (OSError, VerificationError, zipfile.BadZipFile) as exc:
         print(f"[FAIL] {exc}")

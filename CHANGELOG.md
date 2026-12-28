@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+### Echo C2 Windows third-party notices (1.4.4.55)
+- A bundled Windows build now collects the licence and notice texts of what it actually packs into `license/third-party/` in the ZIP, offline and unchanged, and ZIP verification rejects missing, altered or unlisted notices and more than 256 entries.
+- A signed build now stops before signing when required notice evidence is missing or mismatched. No texts are supplied yet for some runtime and compiled libraries, so the next signed build stops until they are.
+- Existing distributed documents, signing and update handoff are unchanged. No build was run. Public version 1.4.4 is unchanged. Internal revision advanced from `1.4.4.54` to `1.4.4.55`.
+
 ### Echo C1 follow-up: archive flag upgrade and migration retirement (1.4.4.54)
 - Startup now adds `items.is_archived` to a database created before 0.12.0, with the model's non-null false default. Before this, item and recipe requests on such a database failed. Existing rows and values are kept. This sets no supported-version floor and converts nothing else.
 - Removed four hand-run migration scripts that nothing called (two under `core/appdb/migrations/`, two SQL files under `migrations/`). Startup never ran them; they remain in commit `ba50b37`. `core/appdb/ensure.py` is held.

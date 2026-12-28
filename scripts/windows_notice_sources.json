@@ -1,0 +1,22 @@
+{
+  "schema": 1,
+  "about": "Notice evidence for code that ships inside the Windows executable without its own Python package metadata. A component is required when a packed file matches 'files', a shipped distribution is listed in 'distributions', or the named build tool is available. Add supplied texts under this folder as {\"path\", \"sha256\", \"for_version\", \"origin\"}; for_version is the Python version for 'files' and 'tool' components and the distribution version for 'distributions' components. Never write or paraphrase a licence text.",
+  "components": [
+    {"id": "bzip2", "name": "bzip2", "files": ["_bz2.pyd"], "cpython_marker": "bzip2"},
+    {"id": "libffi", "name": "libffi", "files": ["libffi-*.dll"], "cpython_marker": "libffi"},
+    {"id": "msvc-runtime", "name": "Microsoft Visual C++ runtime", "files": ["vcruntime*.dll", "msvcp*.dll", "ucrtbase.dll", "api-ms-win-*.dll"], "cpython_marker": "Microsoft Distributable Code"},
+    {"id": "openssl", "name": "OpenSSL (Python runtime libraries)", "files": ["libcrypto-*.dll", "libssl-*.dll"], "supplied": []},
+    {"id": "sqlite", "name": "SQLite", "files": ["sqlite3.dll"], "supplied": []},
+    {"id": "expat", "name": "Expat", "files": ["pyexpat.pyd"], "supplied": []},
+    {"id": "zlib", "name": "zlib", "files": ["python3*.dll", "zlib*.dll"], "supplied": []},
+    {"id": "libmpdec", "name": "libmpdec", "files": ["_decimal.pyd"], "supplied": []},
+    {"id": "xz", "name": "XZ Utils (liblzma)", "files": ["_lzma.pyd"], "supplied": []},
+    {"id": "cryptography-compiled", "name": "Libraries compiled into cryptography (OpenSSL and Rust crates)", "distributions": ["cryptography"], "supplied": []},
+    {"id": "pydantic-core-compiled", "name": "Rust crates compiled into pydantic-core", "distributions": ["pydantic-core"], "supplied": []},
+    {"id": "upx", "name": "UPX", "tool": "upx", "supplied": []}
+  ],
+  "unresolved_provenance": [
+    "Images and icons under core/ui have no provenance or attribution record in the repository.",
+    "Code copied into a package without its own package metadata is covered only by that package's files."
+  ]
+}

@@ -487,7 +487,9 @@ function New-ReleaseBundle {
     [string]$DistPath,
     [string]$BundleName,
     [string]$PythonPath,
-    [string]$VerifierPath
+    [string]$VerifierPath,
+    [string]$NoticesPath,
+    [switch]$RequireCompleteNotices
   )
 
   if (!(Test-Path $VersionedExe -PathType Leaf)) {
@@ -501,6 +503,12 @@ function New-ReleaseBundle {
   }
   if (!(Test-Path $SotPath -PathType Leaf)) {
     throw "Cannot bundle: SOT.md not found: $SotPath"
+  }
+  if ([string]::IsNullOrWhiteSpace($NoticesPath) -or !(Test-Path (Join-Path $NoticesPath "MANIFEST.json") -PathType Leaf)) {
+    throw "Cannot bundle: collected third-party notices not found: $NoticesPath"
+  }
+  if (Test-Path (Join-Path $LicensePath "third-party")) {
+    throw "Cannot bundle: the license folder already holds a third-party folder; notices are generated."
   }
 
   $bundleRoot = Join-Path $DistPath "_bundle"
@@ -516,6 +524,7 @@ function New-ReleaseBundle {
   Copy-Item $ReadmePath (Join-Path $stagePath "README.md") -Force
   Copy-Item $LicensePath (Join-Path $stagePath "license") -Recurse -Force
   Copy-Item $SotPath (Join-Path $stagePath "license\SOT.md") -Force
+  Copy-Item -LiteralPath $NoticesPath -Destination (Join-Path $stagePath "license\third-party") -Recurse -Force
 
   if (Test-Path -LiteralPath $zipPath) {
     Remove-Item -LiteralPath $zipPath -Force
@@ -524,17 +533,24 @@ function New-ReleaseBundle {
 
   $expectedExeName = Split-Path -Leaf $VersionedExe
 
+  $verifyArguments = @(
+    $VerifierPath,
+    "zip",
+    $zipPath,
+    "--expected-exe",
+    $expectedExeName,
+    "--expected-exe-source",
+    $VersionedExe,
+    "--notices-dir",
+    $NoticesPath
+  )
+  if ($RequireCompleteNotices) {
+    $verifyArguments += "--require-complete-notices"
+  }
+
   Invoke-NativeChecked `
     -FilePath $PythonPath `
-    -Arguments @(
-      $VerifierPath,
-      "zip",
-      $zipPath,
-      "--expected-exe",
-      $expectedExeName,
-      "--expected-exe-source",
-      $VersionedExe
-    ) `
+    -Arguments $verifyArguments `
     -Description "Release ZIP verification for '$zipPath'"
 
   return $zipPath
@@ -761,6 +777,23 @@ Assert-LaunchSmoke `
   -Label "unsigned-versioned"
 
 $zipOut = $null
+$noticesPath = Join-Path $BUILD "notices"
+
+# Before signing, so missing notice evidence stops a release without using the certificate.
+if ($Bundle) {
+  $noticeCollector = Join-Path $ROOT "scripts\collect_windows_notices.py"
+  $noticeMode = if ($Sign) { "release" } else { "unsigned" }
+  Invoke-NativeChecked `
+    -FilePath $venvPy `
+    -Arguments @(
+      "-B", $noticeCollector,
+      "--build-dir", (Join-Path $BUILD $Name),
+      "--out", $noticesPath,
+      "--mode", $noticeMode,
+      "--lock", $buildLock
+    ) `
+    -Description "Third-party notice collection"
+}
 
 if ($Sign) {
   Write-Host "[INFO] Signing versioned EXE" -ForegroundColor Cyan
@@ -801,7 +834,9 @@ if ($Bundle) {
     -DistPath $DIST `
     -BundleName (Get-BundleName -Name $Name -Version $Version -Signed:$Sign) `
     -PythonPath $venvPy `
-    -VerifierPath $artifactVerifier
+    -VerifierPath $artifactVerifier `
+    -NoticesPath $noticesPath `
+    -RequireCompleteNotices:$Sign
 }
 
 # -----------------------------
