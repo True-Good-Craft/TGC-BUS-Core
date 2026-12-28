@@ -50,7 +50,7 @@ Update-route analytics and product-event telemetry are separate evidence streams
 
 The accurate runtime snapshot is protected `GET /app/telemetry/status` on an already-running authorized instance. It does not flush or contact Lighthouse, but the request is logged and claimed auth may update session activity.
 
-Current Home telemetry text and the telemetry value in `/transparency.report` are hardcoded off and are not telemetry authorities. `/transparency.report` remains useful for policy, capability, and path transparency only.
+The Home telemetry label and the `telemetry` value in `/transparency.report` show On, Off or Unavailable from the same effective consent state. On means consent permits sending. Neither shows queue or delivery state, so use the status route above for delivery evidence. `/transparency.report` also covers policy, capability, and paths.
 
 ## Operator checklist
 

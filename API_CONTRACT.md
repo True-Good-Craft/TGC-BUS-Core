@@ -176,7 +176,7 @@ All HTTP routes, including public endpoints and preflight requests, require a `H
 All routes below require mode-appropriate session auth (`session_guard` + `require_token_ctx`):
 
 - **Settings, capabilities, and transparency:**
-  - `settings.read`: `GET /settings/reader`, `GET /policy`, `GET /capabilities`, `GET /transparency.report` (policy/path/capability report; `enabled_plugins` is always empty; hardcodes telemetry off).
+  - `settings.read`: `GET /settings/reader`, `GET /policy`, `GET /capabilities`, `GET /transparency.report` (policy/path/capability report; `enabled_plugins` is always empty; `telemetry` is `on`, `off` or `unavailable` from effective consent and says nothing about delivery, see `SOT.md` §10).
   - `settings.manage` + `require_writes`: `POST /settings/reader` (enforces fail-closed `local_roots` denylist), `POST /policy`.
 - **Plans, transforms, local-root inspection, and runtime control:**
   - `system.admin` (read): `GET /plans`, `GET /plans/{plan_id}`, `GET /local/available_drives`, `GET /local/validate_path` (`?path=...`, confined to allowed `local_roots`).
@@ -216,4 +216,4 @@ All routes below require mode-appropriate session auth (`session_guard` + `requi
 - **Registration order** (`core/api/http.py`): the `/ui` static mount precedes the explicit handler for `GET /ui/index.html`. Expect static lookup to take precedence. Do not depend on a 307 from the index. Verify dispatch separately before changing mount order. Duplicate `GET /` and `GET /app/logs` registrations can obscure handler selection.
 - **Export boundary** (`core/services/finance_export.py`): adding a day to `to=9999-12-31` overflows outside the invalid-date handler. Verify and correct separately before relying on a controlled client error at that limit.
 - **Backup migration:** Raw `/app/backup` and `/app.db` routes do not exist. Use `POST /app/db/export`.
-- **Telemetry & Jobs contract drift (`SOT.md` §9, §10):** Home and `/transparency.report` hardcode telemetry off. Jobs `estimated_value_cents` (sum of `unit_price_cents` without quantity multiplication or `cancelled`/`note` exclusion), `JobLine` read responses (`qty_base` without `quantity_decimal`), and `POST /app/jobs/{job_id}/invoice` (`jobs.write` without `invoices.write` or `require_owner_commit`) reflect current implementation pending separate owner-approved behavior bundles.
+- **Jobs contract drift (`SOT.md` §9):** Jobs `estimated_value_cents` (sum of `unit_price_cents` without quantity multiplication or `cancelled`/`note` exclusion), `JobLine` read responses (`qty_base` without `quantity_decimal`), and `POST /app/jobs/{job_id}/invoice` (`jobs.write` without `invoices.write` or `require_owner_commit`) reflect current implementation pending separate owner-approved behavior bundles.

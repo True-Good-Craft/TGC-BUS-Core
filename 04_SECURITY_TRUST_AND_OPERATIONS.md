@@ -185,7 +185,7 @@ Sensitive claimed-mode audit events now include owner setup, login success/failu
 | Event log API | Canonical | Item movement events, not text logs | `GET /app/logs` |
 | Inventory/manufacturing/recipe journals | Canonical | Domain journal lines | `%LOCALAPPDATA%\BUSCore\app\data\journals\*.jsonl` |
 | Restore/import audit | Canonical | Import source path and preview counts | `plugin_audit.jsonl` |
-| Transparency report | Canonical with known telemetry-field drift | Policy mode, capability summary, an empty enabled-plugin list, manifest/journal paths; current telemetry value is hardcoded off and is non-authoritative | `GET /transparency.report` |
+| Transparency report | Canonical | Policy mode, capability summary, an empty enabled-plugin list, manifest/journal paths, effective telemetry consent (`on`, `off`, `unavailable`; not delivery evidence) | `GET /transparency.report` |
 
 ## Security-relevant config and secrets
 

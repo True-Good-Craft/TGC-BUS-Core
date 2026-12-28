@@ -118,7 +118,7 @@ Manual update checks always run. Startup checks alone honor `updates.enabled`, `
 | Call `/health` on an already-running instance | Loopback | Request-log append | Read-mostly; proves only process/version |
 | Call `/app/telemetry/status` on an already-running authorized instance | Loopback | Request-log append; claimed session may update `last_seen_at` | Read-mostly local snapshot, not a receiver probe |
 | Call `/app/config` on an already-running authorized instance | Loopback | Request-log append; claimed session may update `last_seen_at` | Read-mostly config snapshot |
-| Call `/transparency.report` | Loopback | Request-log append; possible claimed-session touch | Not telemetry authority; current report hardcodes telemetry off |
+| Call `/transparency.report` | Loopback | Request-log append; possible claimed-session touch | Reports effective consent only (`on`, `off`, `unavailable`); not delivery evidence |
 | Call `GET /app/update/check` | Outbound manifest request | Request log; possible telemetry enqueue/delivery and Lighthouse count/rate/error evidence; while the reported flag remains false, each performed call also retries the best-effort config write | Active probe; forbidden for passive diagnosis |
 | Load/start/import BUS Core | May contact Lighthouse/other configured services | Locking, initialization/migrations, logs, startup events, queue flush, other startup state | Mutating; never use to obtain a passive snapshot |
 | Save telemetry preference or write telemetry fields through `/app/config` | Possible product-event delivery when enabling; an already in-flight request is not cancelled when disabling | Config write; enable attempts eligible startup milestone emission; disable blocks new emits/new flush starts and best-effort overwrites queue/dead-letter files with `[]` | Mutating control action |
@@ -202,8 +202,7 @@ Lighthouse aggregate totals and Agent Smith reports are receiver/report evidence
 
 Do not use these as telemetry truth:
 
-- Home currently hardcodes `Telemetry: Off`.
-- `/transparency.report` currently hardcodes `"telemetry": "off"`.
+- Home's `Telemetry` label and the `telemetry` value in `/transparency.report` show effective consent only (On, Off or Unavailable), not queue, delivery or receiver health.
 - The first-run disclosure reports failed saves to authorized users. Dismissal alone is not proof of consent. Settings saves the sharing choice independently of other configuration.
 - The startup trust banner reflects consent/config state, not queue or receiver health.
 - `/health` proves only a responding process and public version.

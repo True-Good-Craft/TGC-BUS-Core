@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+### Foxtrot CF-02 telemetry status reporting (1.4.4.66)
+- Home and `/transparency.report` now show the actual telemetry state instead of always saying off: On, Off or Unavailable. On means your choice permits sharing, not that anything was delivered. An unacknowledged choice shows Off. Unavailable means the state could not be read or your account may not read it. One exception: if the settings file itself cannot be read or is not valid JSON, it is loaded as defaults and shows Off.
+- The Home row is now shown neutrally for every value.
+- Consent, permissions, collection, queueing and delivery are unchanged, as is the Settings screen. Public version 1.4.4 is unchanged. Internal revision advanced from `1.4.4.65` to `1.4.4.66`.
+
 ### Foxtrot CF-01 exact quantity read-back (1.4.4.65)
 - Stored quantities now read back exactly. They had been rounded to two decimals, so 0.125 kg read as 0.12, saving an unchanged recipe changed its quantities, and an invoice made from a job billed the rounded quantity (too little or too much).
 - This covers recipes, stock on hand, ledger history and job-derived invoice lines. Values that were already exact keep the same format. Returned strings can now have more than two decimals.

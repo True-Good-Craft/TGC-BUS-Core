@@ -96,7 +96,7 @@ BUS Core remains serious manufacturing operations software, not a full accountin
 
 Events contain a name, event ID, timestamp, app version, release channel and broad operating-system category. They exclude business records, file paths, personal details and persistent installation identifiers. Events cover startup, release adoption, update activity, reliability and first use of major features. Restore attempts, restore completions and import successes or failures can be reported repeatedly. A successful restore can produce both completion events.
 
-Delivery allows up to three attempts when triggered. A queued event needs acknowledgement of its exact ID. Failed events can remain in a bounded local file. The Home label and transparency report can show telemetry as off regardless of the saved preference. See [Operations](https://github.com/True-Good-Craft/TGC-BUS-Core/blob/main/OPERATIONS.md) for status, retry limits and known discrepancies.
+Delivery allows up to three attempts when triggered. A queued event needs acknowledgement of its exact ID. Failed events can remain in a bounded local file. Home and the transparency report show telemetry as On, Off or Unavailable. On means your choice permits sharing, not that anything was delivered. See [Operations](https://github.com/True-Good-Craft/TGC-BUS-Core/blob/main/OPERATIONS.md) for status, retry limits and known discrepancies.
 
 ---
 

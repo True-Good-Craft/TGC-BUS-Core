@@ -250,13 +250,21 @@ async function setVersionInto(el) {
   return 'unknown';
 }
 
+// Effective consent only; "On" says nothing about delivery.
+function telemetryLabel(status) {
+  if (!status || status.last_error_category === 'status_unavailable') return 'Unavailable';
+  if (status.enabled === true) return 'On';
+  return status.enabled === false ? 'Off' : 'Unavailable';
+}
+
 async function fetchHomeData(currentVersion) {
-  const [system, exportsRes, auth, update, jobsPressure] = await Promise.all([
+  const [system, exportsRes, auth, update, jobsPressure, telemetryStatus] = await Promise.all([
     apiGetJson('/app/system/state').catch(() => null),
     apiGetJson('/app/db/exports').catch(() => null),
     getAuthState().catch(() => null),
     currentStartupUpdateResult()?.catch(() => null) ?? Promise.resolve(null),
     fetchJobsPressureData(),
+    apiGetJson('/app/telemetry/status').catch(() => null),
   ]);
 
   const counts = system?.counts || {};
@@ -278,6 +286,7 @@ async function fetchHomeData(currentVersion) {
     auth,
     update,
     jobsPressure,
+    telemetry: telemetryLabel(telemetryStatus),
   };
 }
 
@@ -456,7 +465,7 @@ function renderSystemPanel(data) {
         <h3>System Trust</h3>
         ${statusRow('Version', escapeHtml(data.currentVersion || 'unknown'))}
         ${statusRow('Storage', 'Local', 'good')}
-        ${statusRow('Telemetry', 'Off', 'good')}
+        ${statusRow('Telemetry', data.telemetry)}
         ${statusRow('Backup', escapeHtml(backupStatus), data.backup.latest ? 'good' : 'warn')}
         <a href="#/settings">Data location</a>
       </section>
@@ -493,6 +502,7 @@ function renderSystemPanel(data) {
 }
 
 function renderDashboard(root, data) {
+  root.querySelector('[data-role="home-telemetry"]').textContent = data.telemetry;
   root.querySelector('[data-role="home-alerts"]').innerHTML = renderNotices(data);
   root.querySelector('[data-role="home-bench"]').innerHTML = renderBench(data);
   root.querySelector('[data-role="home-jobs-pressure-slot"]').innerHTML = renderJobsPressureBoard(data.jobsPressure);
@@ -559,7 +569,7 @@ function renderHome() {
         <div class="bus-home-meta" aria-label="Status">
           <div class="bus-home-meta-row">Version: <code id="bus-version">...</code></div>
           <div class="bus-home-meta-row">Storage: <span class="bus-home-kbd">Local</span></div>
-          <div class="bus-home-meta-row">Telemetry: <span class="bus-home-kbd">Off</span></div>
+          <div class="bus-home-meta-row">Telemetry: <span class="bus-home-kbd" data-role="home-telemetry">...</span></div>
         </div>
       </header>
 
@@ -595,6 +605,7 @@ function renderHome() {
       auth: null,
       update: null,
       jobsPressure: { available: false, jobs: [], details: [] },
+      telemetry: 'Unavailable',
     });
   });
 }
