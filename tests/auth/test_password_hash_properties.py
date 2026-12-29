@@ -1,9 +1,11 @@
+# Copyright (C) 2025-2026 True Good Craft
 # SPDX-License-Identifier: AGPL-3.0-or-later
 from __future__ import annotations
 
 import base64
 from unittest.mock import patch
 
+import pytest
 from hypothesis import given, settings, strategies as st
 
 from core.auth.passwords import (
@@ -16,6 +18,8 @@ from core.auth.passwords import (
     hash_password,
     verify_password,
 )
+
+pytestmark = pytest.mark.unit
 
 
 PASSWORDS = st.text(min_size=8, max_size=64).filter(lambda value: len(value.strip()) >= 8)

@@ -1,3 +1,4 @@
+# Copyright (C) 2025-2026 True Good Craft
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Canonical native entrypoint for BUS Core."""
 
@@ -22,7 +23,6 @@ from typing import Any, Callable
 # --- 1. Dependency Guard ---
 try:
     import uvicorn
-    from PIL import Image
     from core.appdata.paths import resolve_db_path
     from core.config.manager import load_config
     from core.runtime import update_cache
@@ -37,25 +37,14 @@ try:
 except ImportError as e:
     print("!"*60)
     print(f"CRITICAL: Missing dependency - {e}")
-    print("Please run: pip install -r requirements.txt")
+    print("From source: run BUS Core with a .venv prepared from the hash-locked requirements.")
+    print('See "Run Natively (Windows)" in README.md.')
     print("!"*60)
     try:
         input("Press Enter to exit...")
     except EOFError:  # Optional console prompt; dependency failure exit remains authoritative.
         pass
     sys.exit(1)
-
-try:
-    import pystray
-except ImportError:
-    print("!"*60)
-    print("CRITICAL: Missing dependency - pystray")
-    print("Please run: pip install -r requirements.txt")
-    print("!"*60)
-    sys.exit(1)
-except Exception:
-    # Ignore runtime errors during import (e.g. X11 missing)
-    pystray = None
 
 logger = logging.getLogger(__name__)
 _SEMVER_PATTERN = re.compile(r"^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$")
@@ -380,15 +369,8 @@ def main():
     # C. PROD MODE: Stealth Default
     hide_console()
 
-    is_frozen = getattr(sys, "frozen", False)
-    base = Path(getattr(sys, "_MEIPASS", Path(__file__).parent))
-    logo_path = base / "core" / "ui" / "Logo.png"
-    logger.debug("Tray icon base path resolved (frozen=%s): %s", is_frozen, logo_path)
-    try:
-        icon_image = Image.open(logo_path)
-    except Exception as exc:
-        logger.warning("Unable to load tray icon from %s: %s", logo_path, exc)
-        icon_image = Image.new('RGB', (64, 64), color=(73, 109, 137))
+    base = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))
+    icon_path = base / "core" / "ui" / "Logo.ico"
 
     # Threaded Server
     from core.api.http import build_app
@@ -412,45 +394,32 @@ def main():
     server_thread = threading.Thread(target=run_server, daemon=True)
     server_thread.start()
 
-    # Auto-Launch (Delayed)
+    stopping = threading.Event()
     if not cfg.launcher.auto_start_in_tray:
         def launch():
-            time.sleep(1.5)
-            open_dashboard(args.port)
+            if not stopping.wait(1.5):
+                open_dashboard(args.port)
+
         threading.Thread(target=launch, daemon=True).start()
 
-    if pystray is None:
-        err = RuntimeError("pystray is unavailable in this environment")
-        log_path = _write_tray_failure_log(err)
-        _show_tray_failure_message(err, log_path)
-        sys.exit(1)
-
-    def on_quit(icon, item):
-        server.should_exit = True
-        server.force_exit = True
-        icon.stop()
-        server_thread.join(timeout=5)
-        sys.exit(0)
-
     try:
-        menu = pystray.Menu(
-            pystray.MenuItem("Open Dashboard", lambda i,t: open_dashboard(args.port)),
-            pystray.MenuItem("Show Console", lambda i,t: show_console()),
-            pystray.MenuItem("Quit BUS Core", on_quit)
-        )
+        from core.runtime.windows_tray import run_tray
 
-        icon = pystray.Icon("BUS Core", icon_image, "TGC BUS Core", menu)
-        icon.run()
+        run_tray(icon_path, lambda: open_dashboard(args.port), show_console)
     except Exception as exc:
+        stopping.set()
         server.should_exit = True
-        server.force_exit = True
         log_path = _write_tray_failure_log(exc)
         _show_tray_failure_message(exc, log_path)
         sys.exit(1)
+    finally:
+        stopping.set()
+        server.should_exit = True
+        server_thread.join(timeout=5)
+        if server_thread.is_alive():
+            server.force_exit = True
+            server_thread.join(timeout=1)
+
 
 if __name__ == "__main__":
     main()
-
-
-
-

@@ -1,8 +1,12 @@
+# Copyright (C) 2025-2026 True Good Craft
+# SPDX-License-Identifier: AGPL-3.0-or-later
+
 from __future__ import annotations
 
 import json
 import sqlite3
 
+import pytest
 from fastapi.testclient import TestClient
 
 
@@ -47,6 +51,7 @@ def _authority_counts(bus_client) -> dict[str, int]:
         }
 
 
+@pytest.mark.api
 def test_job_crud_defaults_filters_and_invalid_inputs(bus_client):
     client = bus_client["client"]
     contact_id = _create_contact(bus_client)
@@ -80,6 +85,7 @@ def test_job_crud_defaults_filters_and_invalid_inputs(bus_client):
     assert invalid_contact.status_code == 404
 
 
+@pytest.mark.api
 def test_status_transition_only_changes_jobs_and_events(bus_client):
     client = bus_client["client"]
     job = _create_job(client)
@@ -100,6 +106,7 @@ def test_status_transition_only_changes_jobs_and_events(bus_client):
     assert before == _authority_counts(bus_client)
 
 
+@pytest.mark.integration
 def test_draft_jobs_and_lines_do_not_touch_authority_tables(bus_client):
     client = bus_client["client"]
     item_id = _create_item(bus_client)
@@ -128,6 +135,7 @@ def test_draft_jobs_and_lines_do_not_touch_authority_tables(bus_client):
         assert db.get(models.Item, item_id).qty_stored == 0
 
 
+@pytest.mark.integration
 def test_job_line_quantity_authority_is_qty_base_only(bus_client):
     client = bus_client["client"]
     item_id = _create_item(bus_client, name="Flour", dimension="weight", uom="kg")
@@ -168,6 +176,7 @@ def test_job_line_quantity_authority_is_qty_base_only(bus_client):
     assert rejected.json()["detail"]["error"] == "legacy_quantity_keys_forbidden"
 
 
+@pytest.mark.api
 def test_service_line_quantity_allows_ea_without_item_or_recipe(bus_client):
     client = bus_client["client"]
     job = _create_job(client)
@@ -193,6 +202,7 @@ def test_service_line_quantity_allows_ea_without_item_or_recipe(bus_client):
     assert before == _authority_counts(bus_client)
 
 
+@pytest.mark.api
 def test_job_line_quantity_rejects_invalid_or_missing_uom_with_stable_codes(bus_client):
     client = bus_client["client"]
     item_id = _create_item(bus_client)
@@ -230,6 +240,7 @@ def test_job_line_quantity_rejects_invalid_or_missing_uom_with_stable_codes(bus_
     }
 
 
+@pytest.mark.api
 def test_manual_job_events_are_reference_only(bus_client):
     client = bus_client["client"]
     item_id = _create_item(bus_client)
@@ -264,6 +275,7 @@ def test_manual_job_events_are_reference_only(bus_client):
         assert db.get(models.ItemMovement, movement_id).source_id == "move-1"
 
 
+@pytest.mark.api
 def test_cancelled_jobs_have_no_future_execution_placeholders(bus_client):
     client = bus_client["client"]
     item_id = _create_item(bus_client)
@@ -292,10 +304,11 @@ def test_cancelled_jobs_have_no_future_execution_placeholders(bus_client):
     assert before == _authority_counts(bus_client)
 
 
+@pytest.mark.api
 def test_job_routes_require_auth_and_write_gate_but_reads_survive_read_only(bus_client):
     client = bus_client["client"]
     job = _create_job(client)
-    anonymous = TestClient(bus_client["api_http"].APP)
+    anonymous = TestClient(bus_client["api_http"].APP, base_url="http://127.0.0.1:8765")
 
     assert anonymous.get("/app/jobs").status_code == 401
 
@@ -309,6 +322,7 @@ def test_job_routes_require_auth_and_write_gate_but_reads_survive_read_only(bus_
     assert write.json()["detail"]["error"] == "writes_disabled"
 
 
+@pytest.mark.integration
 def test_jobs_schema_is_forward_only_empty_additive_tables(bus_client, bus_db_path):
     bus_client["api_http"].startup_migrations()
 

@@ -1,3 +1,4 @@
+# Copyright (C) 2025-2026 True Good Craft
 # SPDX-License-Identifier: AGPL-3.0-or-later
 from __future__ import annotations
 
@@ -20,8 +21,9 @@ EXPECTED_STAGE_KEYS = {
 }
 
 
-def test_update_check_contract_unchanged(bus_client):
+def test_update_check_contract_unchanged(bus_client, offline_manifest_fetch):
     response = bus_client["client"].get("/app/update/check")
+    offline_manifest_fetch.assert_called_once()
 
     assert response.status_code == 200
     assert set(response.json().keys()) == {

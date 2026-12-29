@@ -1,11 +1,14 @@
-# Copyright (C) 2025 BUS Core Authors
+# Copyright (C) 2025-2026 True Good Craft
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
+import pytest
 from fastapi.testclient import TestClient
 from core.api import http
 
+pytestmark = pytest.mark.api
+
 def _client():
-    return TestClient(http.app)
+    return TestClient(http.app, base_url="http://127.0.0.1:8765")
 
 def _get_auth_headers(client: TestClient):
     r = client.get("/session/token")

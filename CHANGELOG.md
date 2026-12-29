@@ -2,6 +2,361 @@
 
 ## [Unreleased]
 
+### Echo PR 575 release test fixture (1.4.4.64)
+- The disposable repository used by the release preflight and handoff tests now supplies notice texts for code inside the Python runtime as placeholders marked synthetic, for whichever interpreter runs the tests. It had copied the Windows evidence for CPython 3.11.9, so 33 tests that need a releasable source failed on Linux, which runs 3.12.
+- New tests check that missing and mismatched inputs are still refused, and that the tracked evidence is still refused for another interpreter.
+- Tests and documentation only. The notice collector, preflight, build and gate scripts, tracked notice evidence, dependency locks, signing rules and CI are unchanged. Public version 1.4.4 is unchanged. Internal revision advanced from `1.4.4.63` to `1.4.4.64`.
+
+### Echo E08 repository governance (1.4.4.63)
+- Established branch, worktree and pull request lifecycle rules with separate publication approval.
+- Documented when complete CI results on the reviewed revision satisfy full-suite verification for documentation and CI wiring.
+
+### Echo CI UI contract audit (1.4.4.62)
+- CI now runs `scripts/ui_contract_audit.py` once per workflow run, in the Linux job before dependencies and tests. Findings, or an audit that cannot run, fail that job. The report is not uploaded.
+- Triggers, permissions, job names, tests, release and publication are unchanged. No application behavior changed. Public version 1.4.4 is unchanged. Internal revision advanced from `1.4.4.61` to `1.4.4.62`.
+
+### Echo Docker build context (1.4.4.61)
+- Excluded local environments, test workspaces, databases, backups, private plugin files and common key formats from the Docker build context. Existing images and runtime volumes are unchanged.
+
+### Echo C4 one UI contract audit (1.4.4.60)
+- `scripts/ui_contract_audit.py` now carries the checks of the old structural guard: direct `fetch` and `window.fetch` ownership, the legacy `/app/inventory/run` route, `raw_qty` and prefixed quantity keys (including in `app.js`), and a default `ea` unit in cards. Conversion signatures are listed without failing the audit. A missing `core/ui/app.js` now stops the audit with exit `2`.
+- Removed `scripts/ui_phaseA_structural_guard.sh`, which nothing ran. It remains in commit `a043c7f`.
+- No UI or application behavior changed, and the audit is still not part of CI or the release gate. Public version 1.4.4 is unchanged. Internal revision advanced from `1.4.4.59` to `1.4.4.60`.
+
+### Echo C3 Known Limits and historical cleanup (1.4.4.59)
+- The page behind **Known Limits** on Home now opens with the current limits of BUS Core 1.4.4 and ways around them, covering sign-in, jobs, invoices, inventory, Home and backups. The maintainer worksheet follows it under its own heading, now with sign-in, jobs and invoice steps; every box is still unchecked. The link and the screens are unchanged.
+- Removed `docs/releases/lazorallthecore-community-polish.md`, which had been folded into the [1.3.2 release notes](docs/releases/v1.3.2.md). It remains in commit `a043c7f`.
+- No application behavior changed. Public version 1.4.4 is unchanged. Internal revision advanced from `1.4.4.58` to `1.4.4.59`.
+
+### Echo C2 executable size trial (1.4.4.58)
+- Excluded `pytest`, `_pytest` and `pygments` from the Windows executable. The release environment installs them for the test run, and only optional imports in `httpx` and `anyio` reached them.
+- The application started on a disposable database and ran an update check through a fake transport with the three made unimportable. No build has run, so the size change, the packed module list and a packaged start are not yet confirmed. Public version 1.4.4 is unchanged. Internal revision advanced from `1.4.4.57` to `1.4.4.58`.
+
+### Echo C2 notice texts and early check (1.4.4.57)
+- Added the upstream licence and notice texts for the code that ships without package metadata: the runtime's OpenSSL, SQLite, Expat, zlib, libmpdec and XZ, OpenSSL 4.0.1 and the Rust crates and standard library inside `cryptography` and `pydantic-core`. They are under `scripts/notice_sources/`, byte for byte, with hashes and origins.
+- The source preflight and plan mode now check those inputs without a build. Unconfirmed evidence is listed, not hidden. The check of the finished build is unchanged and no build has run yet. Public version 1.4.4 is unchanged. Internal revision advanced from `1.4.4.56` to `1.4.4.57`.
+
+### Echo C2 image metadata and credit (1.4.4.56)
+- Removed the design-tool text metadata, which carried account identifiers, from seven sidebar icons. Image data, size, density and transparency are unchanged. Earlier releases and Git history still hold the old files.
+- Added the artwork credit to the maintainer notice. Public version 1.4.4 is unchanged. Internal revision advanced from `1.4.4.55` to `1.4.4.56`.
+
+### Echo C2 Windows third-party notices (1.4.4.55)
+- A bundled Windows build now collects the licence and notice texts of what it actually packs into `license/third-party/` in the ZIP, offline and unchanged, and ZIP verification rejects missing, altered or unlisted notices and more than 256 entries.
+- A signed build now stops before signing when required notice evidence is missing or mismatched. No texts are supplied yet for some runtime and compiled libraries, so the next signed build stops until they are.
+- Existing distributed documents, signing and update handoff are unchanged. No build was run. Public version 1.4.4 is unchanged. Internal revision advanced from `1.4.4.54` to `1.4.4.55`.
+
+### Echo C1 follow-up: archive flag upgrade and migration retirement (1.4.4.54)
+- Startup now adds `items.is_archived` to a database created before 0.12.0, with the model's non-null false default. Before this, item and recipe requests on such a database failed. Existing rows and values are kept. This sets no supported-version floor and converts nothing else.
+- Removed four hand-run migration scripts that nothing called (two under `core/appdb/migrations/`, two SQL files under `migrations/`). Startup never ran them; they remain in commit `ba50b37`. `core/appdb/ensure.py` is held.
+- Public version 1.4.4 is unchanged. Internal revision advanced from `1.4.4.53` to `1.4.4.54`.
+
+### Echo C1 test isolation (1.4.4.53)
+- Load the authentication store after the test client resets the database models so the two account-state checks can run independently of test collection order.
+
+### Echo C1 upgrade and restore evidence (1.4.4.52)
+- Added tests showing that a synthetic database with the 1.4.2 to 1.4.4 schema needs no schema change, keeps its rows across two startups, and survives a backup, restore and restart. Added the frozen schema fixture they use.
+- Tests only. No application, schema or migration change, no new supported-version floor, and public version 1.4.4 is unchanged. Internal revision advanced from `1.4.4.51` to `1.4.4.52`.
+
+### Echo B6 discovery cleanup (1.4.4.51)
+- Removed the disconnected plugin discovery modules and their import allowlist. Replaced loader-only tests with a startup check using a discoverable sample plugin. The separate transform sandbox and Windows release signing are unchanged.
+
+### Repository hygiene, Echo B6 second batch (1.4.4.50)
+- Removed the disconnected legacy plugin launcher, loader, runtime and API modules, the `load_core_config` helper, and the unused plugin registry module and `config/plugins.json`. Nothing reached them; no behavior changes.
+- The newer plugin loader, security controls and their tests are unchanged and await separate review.
+- Public version 1.4.4 is unchanged. Internal revision advanced from `1.4.4.49` to `1.4.4.50`.
+
+### Repository hygiene, Echo B6 first batch (1.4.4.49)
+- Removed the abandoned plugin implementations and template in `plugins/` and `core/plugins_builtin/`. Nothing loaded them; no behavior changes.
+- Kept the `plugins/__init__.py` package marker for the retained sandbox runner. Plugin loader modules are not retired in this batch.
+- Corrected the transparency report and configuration wording in the current maps and data lifecycle notes.
+- Public version 1.4.4 is unchanged. Internal revision advanced from `1.4.4.48` to `1.4.4.49`.
+
+### Repository hygiene, Echo B5e (1.4.4.48)
+- Removed the unused provider adapters in `core/adapters/`, the catalog manager and the provider probe, with the `CatalogManager` and `PROBE_TIMEOUT_SEC` exports. Nothing in the application used them; no behavior changes.
+- Retired the four containment tests of the removed filesystem helper. The selector tests now use `tests/test_path_safety.py` and `core/utils/pathsafe.py` at the same tiers.
+- Public version 1.4.4 is unchanged. Internal revision advanced from `1.4.4.47` to `1.4.4.48`.
+
+### Repository hygiene, Echo B5d (1.4.4.47)
+- **Plugins are no longer loaded.** Startup does not discover or run code from `plugins/`, `plugins_user/` or the built-in plugin folders. A plugin placed there has no effect.
+- **Removed API routes:** `GET /plugins`, `POST /plugins/{service_id}/read`, `POST /plugins/{pid}/enable`, `POST /probe` and `/ui/plugins/*`. No screen called them.
+- `/capabilities` and `/transparency.report` keep their shape; the enabled-plugin list is empty. The local reader, organizer, plan, import and transform routes behave as before.
+- Plugin folders and settings files are left in place. Loader modules, plugin trees and the sandbox and transform routes are held for separate review.
+- Public version 1.4.4 is unchanged. Internal revision advanced from `1.4.4.46` to `1.4.4.47`.
+
+### Echo B5c API coverage (1.4.4.46)
+- Retired three tests of the removed Google delete and revoke handlers. The OpenAPI check now verifies that Google routes are absent and local drive discovery and both reporting endpoints remain documented.
+
+### Repository hygiene, Echo B5c (1.4.4.45)
+- **Removed API routes:** `GET /drive/available_drives`, `GET`/`POST`/`DELETE /settings/google`, `POST /oauth/google/start`, `GET /oauth/google/callback`, `POST /oauth/google/revoke` and `GET /oauth/google/status`. No screen called them.
+- **You can no longer delete or revoke Google values in BUS Core.** A client ID, client secret and refresh token saved earlier are left in local secret storage and are no longer read at startup. Local storage is separate from authorization at Google: revoke access from the Google account's third-party connections page.
+- `/capabilities` and `/transparency.report` keep their shape and no longer list the Google sign-in or Drive entries.
+- Removed the Google status parameter from the session-contract test; its assertions and the `/policy` case are unchanged.
+- Public version 1.4.4 is unchanged. Internal revision advanced from `1.4.4.44` to `1.4.4.45`.
+
+### Echo UI cleanup (1.4.4.44)
+- Removed the dormant JavaScript router and its three unused route files. Added checks for live route normalization and extended session coverage to GET /policy.
+
+### Repository hygiene, Echo B5 first batch (1.4.4.43)
+- **Removed API routes:** `POST /catalog/open`, `POST /catalog/next`, `POST /catalog/close`, `GET /index/state`, `POST /index/state` and `GET /index/status`. No screen called them. Anyone calling them directly now gets no such route. The three catalog routes already failed with a server error.
+- Retired the background indexer and its startup and shutdown steps. No indexing provider was registered, so it had nothing to index. Database import no longer stops and restarts it; locking, handle disposal, file replacement, journal archiving and error responses are unchanged.
+- An existing `data/index_state.json` is not deleted, read or written. `BUS_DISABLE_INDEX` no longer has any effect.
+- Removed two unused UI files, `js/lib/unit-preferences.js` and `assets/sidebar-icon-sheet.png`.
+- Removed indexer-only test setup. No assertion changed.
+- Public version 1.4.4 is unchanged. Internal revision advanced from `1.4.4.42` to `1.4.4.43`.
+
+### Repository hygiene, Echo B3 and B4 (1.4.4.42)
+- Retired the old console menu and plugin hub (`core/menu_spec.py`, `core/menu_render.py`, `core/plugins_hub.py`) and the modules only they or nothing used (`core/runtime_state.py`, `core/brand.py`, `core/system_check.py`, `core/config_validate.py`). No entry point ran them. The tray's Show Console action is unchanged.
+- Retired `core/retention.py`, which pruned old run folders and truncated logs but had no caller. Removing it changes no pruning behavior and deletes no data.
+- Retired `tests/test_retention.py` (two tests) with it. The test selector and its tests no longer use retention as an example owner; one parameter case is gone.
+- Kept `load_core_config`, `core/plugin_manager.py`, `core/plugin_api.py` and `core/_internal/runtime.py`: they are tied to the isolation, signing and permission code held for separate review. Stored files are unchanged, including `data/plugins_state.json`, which is still read.
+- Registered routes and the API schema's operation list were the same before and after. Retired files remain in Git history at commit `cf660f2`.
+- Public version 1.4.4 is unchanged. Internal revision advanced from `1.4.4.41` to `1.4.4.42`.
+
+### Repository hygiene, Echo Wave B first batch (1.4.4.41)
+- Retired the command dispatcher (`core/bus/`) and its action card planner (`core/action_cards/planner.py`). The dispatcher could not be imported and nothing loaded it. The action card model stays because `core/policy/approvals.py` imports it.
+- Retired `core/audit.py` and the empty `core/audit/` package. Their only importer was the dispatcher. Authentication audit (`core/auth/audit.py`) is unchanged.
+- Retired two modules that duplicated active ones: `core/config.py`, which the `core.config` package always shadowed, and `core/settings/reader.py`, whose two functions `core.settings` no longer re-exports. Active settings code, paths and stored files are unchanged.
+- Registered routes and the API schema's operation list were the same before and after. Retired files remain in Git history at commit `d20a77f`.
+- Public version 1.4.4 is unchanged. Internal revision advanced from `1.4.4.40` to `1.4.4.41`.
+
+### Repository hygiene, Echo Wave A (1.4.4.40)
+- Moved the four local-root containment tests from `core/adapters/fs/` to `tests/test_provider_paths.py`, unchanged. The test selector no longer special-cases the old path.
+- Retired `tests/test_master_index.py` and `tests/test_sheets_index.py`. They imported `tgc` modules that are not in the repository, so their 19 test definitions never ran.
+- Retired three unused development helpers: `scripts/validate_finance_flow.py`, `scripts/verify_db.ps1` and `scripts/db_reset.py`. `core/appdb/ensure.py` and all databases and migrations are unchanged.
+- The UI contract audit report is no longer tracked. The audit still writes `reports/ui_contract_audit.md`.
+- `.gitignore` now covers SQLite sidecar files, `data/index_state.json`, its temporary file, `data/settings_plugins.json` and the audit report.
+- Retired files remain in Git history; commit `d20a77f` holds the last copy of each.
+- No product behavior, workflow or build change. Public version 1.4.4 is unchanged. Internal revision advanced from `1.4.4.39` to `1.4.4.40`.
+
+### Windows fixture environment (1.4.4.39)
+- Run launcher recorder tests from temporary PowerShell files with the same Windows environment isolation as the missing-environment tests. Retain all checks and timeout bounds.
+
+### Windows launcher test stability (1.4.4.38)
+- Isolate the optional Git scan in the disposable launcher fixtures. Close standard input and use the same bounded Windows startup timeout across cases. Database and launcher assertions are unchanged.
+
+### Packaging analysis isolation (1.4.4.37)
+- Redirect application state created by PyInstaller analysis to a scratch profile and restore the caller environment even if analysis fails.
+
+### Isolate smoke verification (1.4.4.36)
+- The isolated source helper checks disposable paths and a per-run health marker before sending smoke requests under a unique loopback URL prefix.
+- The frozen launch check sets BUSCORE_HOME to its own profile. Both helpers clear inherited journal and UI overrides for the child and restore them on exit.
+
+### Gate receipt and publication handoff (1.4.4.35)
+- A passed `release-check.ps1 -Release` writes a receipt beside the build record, after its last check. Each release attempt first renames an earlier receipt, so a failed attempt leaves none in place. Direct builds, plans and unsigned gates write none.
+- `scripts/release_distribution.py handoff` compares the receipt, record, artifact bytes and `HEAD`, then writes a request under the ignored `publication/<VERSION>/`. It publishes and contacts nothing, and a request is not an approval.
+- Checked with disposable repositories and stand-ins only. No real gate, build or signing was run. Public version 1.4.4 is unchanged. Internal revision advanced from `1.4.4.34` to `1.4.4.35`.
+
+### Offline distribution check (1.4.4.34)
+- `scripts/release_distribution.py verify` compares a release's build record, tag, release metadata, manifest and downloaded ZIP from saved files. It keeps conflicting, missing, stale and superseded evidence apart, and a release without a build record can never pass.
+- It makes no requests and verifies no signature. Tested with synthetic files only; the hosted formats are not yet confirmed. Public version 1.4.4 is unchanged. Internal revision advanced from `1.4.4.33` to `1.4.4.34`.
+
+### Stricter build entry points (1.4.4.33)
+- `scripts/build_core.ps1` refuses unknown switches, so a misspelling such as `-Relese` no longer produces an unsigned build that reports success. Signed builds also refuse `-Name`, `-Company`, `-Product` and `-Desc`, as they already refused `-Version`.
+- An unsigned bundle is now `dist/BUS-Core-<VERSION>-unsigned.zip`. Only a signed build writes the public release name. The build record check follows the same names.
+- The two agent briefs no longer say that a push to `main` publishes Docker images or that a build replaces `dist/`. The release flow document lists the phases and commands.
+- Checked with disposable repositories and stand-ins only. No real build or signing was run. Public version 1.4.4 is unchanged. Internal revision advanced from `1.4.4.32` to `1.4.4.33`.
+
+### Release checks for every signed build (1.4.4.32)
+- `scripts/build_core.ps1 -Sign` without `-Bundle` now gets the same checks as `-Release`: it also refuses a `v<VERSION>` tag at another commit, a missing `[VERSION]` changelog section and entries under `[Unreleased]`. The preflight's separate `signed` mode is removed.
+- Checked with disposable repositories and a stand-in interpreter only. No real build or signing was run. Public version 1.4.4 is unchanged. Internal revision advanced from `1.4.4.31` to `1.4.4.32`.
+
+### Read-only release plan (1.4.4.31)
+- `scripts/release-check.ps1 -Plan [-Release] [-TraceBase <revision>]` reports blockers, proposed checks, output effects, needed approvals and the evidence that still needs execution, then exits before any setup. Exit code 0 is ready, 1 blocked and 2 unable to determine.
+- It writes nothing. There is no resume feature.
+- Checked with disposable repositories and a stand-in interpreter only. The plan was not run against the real checkout. Public version 1.4.4 is unchanged. Internal revision advanced from `1.4.4.30` to `1.4.4.31`.
+
+### Windows build record (1.4.4.30)
+- A successful build now writes `dist/BUS-Core-<version>.build.json` beside the artifacts: source commit and state, trace base, versions, lock digest, tool versions, and the size, SHA-256 and signature status of each artifact.
+- The build reads the source again before writing it, and fails without a record if the source changed, a signature status contradicts the build or the ZIP holds a different executable.
+- Checked with synthetic outputs and disposable repositories only. No real build was run. Public version 1.4.4 is unchanged. Internal revision advanced from `1.4.4.29` to `1.4.4.30`.
+
+### Source preflight and release trace base (1.4.4.29)
+- Added `scripts/release_preflight.py`, a read-only check that `scripts/release-check.ps1` and `scripts/build_core.ps1` run before any install, write or cleanup.
+- `-Sign` and `-Release` now refuse a dirty or hidden working-tree state, ignored files in bundled folders, shallow or missing history, a failed change trace, and failed version mirror or lock checks. Release outputs also require an unused `v<VERSION>` tag, a `[VERSION]` changelog section and an empty `[Unreleased]`. Unsigned builds warn and continue.
+- The change trace now compares the highest stable tag below `VERSION` with `HEAD`, or the revision given to the new `-TraceBase` parameter. Before, it compared nothing on a clean checkout.
+- The release gate also runs `sync_version.py check` and `refresh_locks.py check`.
+- Checked with disposable repositories and a stand-in interpreter only. The real gate and build were not run. Public version 1.4.4 is unchanged. Internal revision advanced from `1.4.4.28` to `1.4.4.29`.
+
+### Release operator sequence (1.4.4.28)
+- The release flow document now lists the owner decisions and operator steps for a Windows release, separates unsigned bundles from signed release outputs that share a file name, and says what to do after a failure. There is no resume.
+- Publication safeguards (F62) are recorded as unresolved.
+- `CONTRIBUTING.md` no longer says that a push to `main` publishes Docker images.
+- Documentation only. Public version 1.4.4 is unchanged. Internal revision advanced from `1.4.4.27` to `1.4.4.28`.
+
+### Windows build metadata, prior outputs and archive checks (1.4.4.27)
+- The build writes its Windows version file to `build/version-info/` and no longer rewrites the tracked `scripts/_win_version_info.txt`. `BUS-Core.spec` reads the file named by `BUSCORE_VERSION_FILE`, or the tracked file in a direct spec build, and fails if the named file is missing.
+- The build now reads the versioned executable's version resource and stops if the numeric or text fields are absent or differ from the generated file.
+- `-Version` is for unsigned development builds. `-Release` and `-Sign` now refuse it.
+- A non-empty `dist/` is moved to `dist-previous/<UTC time>/` instead of being deleted. `-DiscardPriorOutputs`, also on `release-check.ps1`, discards the current `dist/` only. The build stops on a link or junction, a failed move or a failed cleanup.
+- Removed a repeated inspection of the unsigned executable. The ZIP entry rules now live in `scripts/verify_release_artifact.py`, which also refuses repeated and case-variant required entries and extra empty folders.
+- Checked with offline fixtures only. No real build was run. Public version 1.4.4 is unchanged. Internal revision advanced from `1.4.4.26` to `1.4.4.27`.
+
+### Windows path properties and offline update checks (1.4.4.26)
+- Generate valid Windows filenames for positive filesystem properties. Keep hostile payload and traversal inputs unrestricted by the filename filter.
+- Stub manifest transport in the update contract and owner permission tests. Both tests require the service to reach the stub.
+- Clarify development database scope and warn against running write-producing smoke checks on normal application data.
+
+### Retired the launch helper's -Smoke switch (1.4.4.25)
+- `scripts/launch.ps1 -Smoke` now exits 1 with guidance before changing anything or checking Python, also with `-Quiet`, `-DbPath` or `-Reload`. `-Smoke:$false` launches as before.
+- The old check ran `smoke.ps1` only after the helper's own server had stopped, so it could not test that server and could reach another one on the same port.
+- Use `scripts/smoke_isolated.ps1`, which runs against a temporary database. Normal helper launches, database selection, the isolated helper and `smoke.ps1` are unchanged. Public version 1.4.4 is unchanged. Internal revision advanced from `1.4.4.24` to `1.4.4.25`.
+
+### Development database selection (1.4.4.24)
+- scripts/launch.ps1 now passes an absolute BUS_DB to the server, preferring -DbPath over inherited BUS_DB and otherwise using the repository data/app.db. The previous helper could silently use the normal application database.
+- The helper restores BUS_DB on exit. Native startup, isolated smoke and the order of -Smoke checks are unchanged.
+
+### Prepared Windows environment for smoke and dev helpers (1.4.4.23)
+- `scripts/launch.ps1` no longer creates `.venv` or installs packages. It stops with setup steps unless the repository `.venv` can import `fastapi` and `uvicorn`, also under `-Quiet`. An existing `.venv\.req.hash` is left in place and ignored.
+- `scripts/smoke_isolated.ps1`, and so `run-smoke.bat`, starts the server directly from that `.venv`, or from `-PythonPath`, after the same check and with `PYTHONUTF8=1`.
+- The launcher's missing-dependency message now points to the prepared environment instructions instead of an unhashed install.
+- Documented one-time setup, reinstalling after lock changes, the limits of the check and the tested Python versions in `README.md`, `docs/windows-runbook.md`, `CONTRIBUTING.md` and `SOT.md` section 2.
+- Database selection and `-Smoke` ordering in `launch.ps1` are unchanged and recorded as open limits. No dependency, lock or workflow changed. Neither helper was run against a real environment. Public version 1.4.4 is unchanged. Internal revision advanced from `1.4.4.22` to `1.4.4.23`.
+
+### Stop CI on a failed locked install (1.4.4.22)
+- Use Bash with immediate error handling for the shared Windows and Linux install step. A later successful pip check can no longer hide a failed runtime or test install.
+- Added a workflow regression check. Package inputs, locks and public version remain unchanged.
+
+### Dependency lock refresh tool (1.4.4.21)
+- Added `scripts/refresh_locks.py` with an offline `check`, and `preview` and `apply` modes that resolve all five locks with uv 0.11.33 against one cutoff, validate them together, and keep existing pins unless an upgrade is named.
+- Replaced copied version numbers in the dependency and release build contract tests with input-to-lock checks. Required package names, exact pins, target-specific presence and absence, hashes and the workflow assertions are still checked, and a new test keeps the `pyproject.toml` build pins in step with `requirements-build.txt`.
+- Updated `docs/dependency-management.md` and `SOT.md` section 3.
+- No input, lock, workflow or dependency changed. `preview` and `apply` have only run against a fake resolver. Public version 1.4.4 is unchanged. Internal revision advanced from `1.4.4.20` to `1.4.4.21`.
+
+### Docker publication (1.4.4.20)
+- Pull requests build the image without publishing. Merging to main no longer updates GHCR.
+- The owner manually publishes latest and a commit SHA tag from main. Configure the repository Actions variable `BUS_CORE_DOCKER_PUBLISHER` with the owner's GitHub login before first use.
+
+### One shared UI contract audit (1.4.4.19)
+- Replaced the separate PowerShell and Bash audit rules with `scripts/ui_contract_audit.py`. `scripts/ui_contract_audit.ps1` and `scripts/ui_contract_audit.sh` keep their names and report path and are now wrappers. Python is required.
+- Exit codes are now `0` pass, `1` findings and `2` could not run. A missing or unreadable source no longer passes.
+- The Bash entry point now runs the auth endpoint containment check, and its payload-key check excludes only `token.js`, as the PowerShell audit did.
+- The report follows the PowerShell layout, lists the rules instead of search commands, sorts matches and keeps matched source text unaltered.
+- Added tests for the rules, both wrappers and containment. No rule or scanned folder was added; the structural guard, UI and CI are unchanged.
+- Application behavior and public version 1.4.4 are unchanged. Internal revision advanced from `1.4.4.18` to `1.4.4.19`.
+
+### Release documentation hygiene and drift checks (1.4.4.18)
+- Relabelled the second `Unreleased` heading in this file as historical development notes, keeping its contents, and removed the relative "Previous Release" label from 1.0.3.
+- Removed the outdated "What Changed Since Laser Everything" section, the screenshot-refresh notice and the then empty Interface Gallery heading from `README.md`.
+- Removed two redundant product version numbers from `SOT.md` prose and set its `Updated` date to the date of this edit. No application policy changed.
+- Added two read-only checks to `tests/test_version_drift.py`: outdated current `BUS Core vX.Y.Z` claims in `README.md` and `SOT.md`, and exactly one leading `Unreleased` heading in this file. Release headings are not compared with `VERSION`, and neither check says whether a version is published.
+- Application behavior and public version 1.4.4 are unchanged. Internal revision advanced from `1.4.4.17` to `1.4.4.18`.
+
+### Public version synchronization (1.4.4.17)
+- Added `scripts/sync_version.py` with read-only `check` and `preview` modes and an explicit `apply` mode for the public version mirrors of `core/version.py` `VERSION`. It changes only stale values and writes nothing when a value is missing, repeated or malformed.
+- Added fixture tests, including one that checks the repository's own mirrors, so the full suite now fails on stale Windows `filevers` or `prodvers` values. Updated `SOT.md` §3.
+- Mirror values, validators, workflows, build scripts and application behavior are unchanged. Public version remains 1.4.4. Internal revision advanced from `1.4.4.16` to `1.4.4.17`.
+
+### Version authority documentation (1.4.4.16)
+- Documented `core/version.py` as the sole version authority, the `.0` start for each new public version, the public version mirrors and their checks, and the Windows version metadata file as a build-written mirror.
+- Documentation only. Mirrors, checks, workflows and application behavior are unchanged. Public version remains 1.4.4. Internal revision advanced from `1.4.4.15` to `1.4.4.16`.
+
+### Pin-only update trace exception (1.4.4.15)
+- The change-trace guard no longer requires a changelog entry or internal revision advance when every changed path is a pure version-pin update: job-step `uses:` pins in `ci.yml` and `governance-guard.yml`, and exact `[build-system] requires` pins in `pyproject.toml`, each advancing within the same major. Mixed, ambiguous or structural changes and all other files follow the existing rules. Author identity is not used.
+- Test layers: text-matching rules are unit tests of the guard's own functions (`tests/test_validate_change_trace_pins.py`); eligibility, Git states and the wiring to those rules are tested end to end in disposable repositories.
+- Added positive and negative fixture tests, aligned `AGENTS.md` §6 with the exception and updated `SOT.md` §3. Workflows, dependencies, Dependabot settings and application behavior are unchanged. Public version remains 1.4.4. Internal revision advanced from `1.4.4.14` to `1.4.4.15`.
+
+### Internal revision increase enforcement (1.4.4.14)
+- The change-trace guard now compares `INTERNAL_VERSION` values. A code or control-surface change fails unless the revision is numerically greater than the baseline, so an unchanged, lower or comment-only edit of `core/version.py` no longer passes. Both paths of a moved file count.
+- Both version guards read the values without executing the file, reject missing, duplicate, malformed or unreadable assignments, and require `INTERNAL_VERSION` to extend `VERSION`.
+- Added behaviour tests on disposable Git repositories and updated `SOT.md` §3. Application behavior and public version 1.4.4 remain unchanged. Internal revision advanced from `1.4.4.13` to `1.4.4.14`.
+
+### Local test selection and security checks (1.4.4.13)
+- Documented risk-based local checks and added an advisory path-based test selector with a full-suite fallback for unknown coverage. Existing smoke classifications and release gates remain in place.
+- Consolidated Bandit reporting and enforcement into one scan. Low findings remain visible. Medium and High findings, invalid results and scan errors block the check. Dependency audits are unchanged.
+- Added unit coverage for both scripts. Application behavior, fixture isolation and public version 1.4.4 remain unchanged.
+
+### Smoke test classification reconciliation (1.4.4.12)
+- Reclassified the two genuine representative end-to-end pytest capability workflows (`tests/smoke/test_lazorallthecore_workflow.py::test_lazorallthecore_first_workflow_smoke` and `tests/backup/test_smoke_backup_restore.py::test_export_preview_commit_restores_and_archives`) from `integration` to `smoke`, retaining `integration` on ORM-seeded manufacturing persistence checks (`tests/smoke/test_manufacturing_flow.py`) and the `#`-character URI path regression (`tests/backup/test_smoke_backup_restore.py::test_export_preview_commit_handles_uri_reserved_appdata_path`) and keeping static smoke-script checks (`tests/test_smoke_isolation_contract.py`) as `unit`.
+- Updated `docs/TESTING_POLICY.md`, `SOT.md` §§3 and 11, `tests/RUNNING_TESTS.md`, and `tests/TEST_PLAN.md` to distinguish `integration`, in-process `pytest.mark.smoke`, out-of-process isolated source smoke (`scripts/smoke_isolated.ps1`), and packaged executable launch smoke (`Assert-LaunchSmoke`), preserving advisory marker status and unchanged CI/release gates.
+- No test assertions, test IDs, fixture behavior, smoke harnesses, or application behavior changed. Internal revision advanced from `1.4.4.11` to `1.4.4.12`. Public version remains `1.4.4`.
+
+### Test classification (1.4.4.11)
+- Added primary pytest categories to 52 previously unmarked files under `tests/` and `core/adapters/fs/test_provider_paths.py`. Mixed modules use per-test markers. Updated the testing policy and SOT §3 to preserve risk-based selection and full CI coverage.
+- No test assertions, fixture behavior, smoke classifications or application behavior changed. Internal revision advanced from `1.4.4.10` to `1.4.4.11`. Public version remains `1.4.4`.
+
+### Telemetry consent and disclosures (1.4.4.10)
+- Retained and authorized the four repeatable restore/import events. Updated the first-run and Settings disclosures, packaged privacy notice and document checks. Opt-out blocks new emissions and flush starts. Cleanup is best effort and an active batch can continue.
+- Claimed users need `settings.manage` to change the installation preference. Status remains readable with `settings.read`. Authorized opt-out and unclaimed access remain available with business writes disabled. General Settings saves no longer submit the preference. Disclosure failures are visible.
+- Updated SOT §§7 and 10, the API and architecture references, operator guidance and regression tests. Internal revision advanced from `1.4.4.9` to `1.4.4.10`. Public version remains `1.4.4`.
+
+### Public documentation alignment (1.4.4.9)
+- Updated `README.md` for packaged and source Windows setup, persistent Docker storage, account setup, job and invoice boundaries, backups and separate update/telemetry controls.
+- Aligned `SECURITY.md` with local access and CI audit coverage and `CONTRIBUTING.md` with the task-specific reading policy. No runtime, legal document or external service changes.
+- Advanced the internal revision from `1.4.4.8` to `1.4.4.9`. Public version remains `1.4.4`.
+
+### Task-specific reading policy (1.4.4.8)
+- Updated `AGENTS.md` §2 to route work by domain and linked it from `SOT.md` §3. Agents combine relevant sections for cross-domain work and expand their reading when scope changes. Full diagnostic and Windows build prerequisites, authority order, approval gates and conflict handling remain in force.
+- Advanced the internal revision from `1.4.4.7` to `1.4.4.8`. Public version remains `1.4.4`. No application behavior change.
+
+### Architecture map consolidation (1.4.4.7)
+- Made `01_SYSTEM_MAP.md` the navigation index for runtime components, state, enforcement and delivery. Consolidated repeated auth descriptions in maps 03 and 04, moved the enforcement table under its own heading and separated cache verification stages from publication rules in map 05.
+- Kept the A05 API contract and route index, domain rules, reading requirements and document checks unchanged. Internal revision advanced from `1.4.4.6` to `1.4.4.7`. Public version remains `1.4.4`. No behavior change.
+
+### API contract reconciliation (1.4.4.6)
+- Reconciled 162 distinct application method/path pairs in `API_CONTRACT.md` and `02_API_AND_UI_CONTRACT_MAP.md`. Separated detailed contracts from route and SPA discovery, including authentication, account management, finance CSV export and compatibility routes. Preserved the ten Jobs contracts.
+- Aligned the API references in `01_SYSTEM_MAP.md` and `05_RELEASE_UPDATE_AND_DEPLOYMENT_FLOW.md`. Recorded registration order, legacy inventory, operational permission and export date risks for independent review.
+- Advanced `INTERNAL_VERSION` from `1.4.4.5` to `1.4.4.6`. Public `VERSION` remains `1.4.4`. No behavior change.
+
+### Jobs authority and transaction governance (1.4.4.5)
+- Updated `SOT.md` Section 6 to establish explicit route-or-domain-service transaction ownership and subordinate helper composability (D6), recording verified owners alongside pre-commit `inventory.jsonl`, implicit rollback, and concurrent sequence/payment handling discrepancies.
+- Documented implemented Jobs work-commitment authority, lifecycle/quantity invariants, read-only Home Jobs Pressure boundaries, and unapproved implementation discrepancies (D1–D5, D7–D8) in `SOT.md` Section 9, all 10 `/app/jobs*` endpoints in `API_CONTRACT.md`, and synchronized index entries across `01_SYSTEM_MAP.md`–`04_SECURITY_TRUST_AND_OPERATIONS.md`.
+- Archived `docs/plans/JOB_TRACKING_RESEARCH_AND_IMPLEMENTATION_PLAN.md` to `docs/history/JOB_TRACKING_RESEARCH_AND_IMPLEMENTATION_PLAN.md` with a non-authoritative provenance header preserving historical research, unimplemented Phases 3–6, and original proposals verbatim.
+- Bumped `INTERNAL_VERSION` from `1.4.4.4` to `1.4.4.5`; public `VERSION` remains `1.4.4` and runtime behavior is unchanged.
+
+### Internal SOT consolidation (1.4.4.4)
+- Established sequential top-level section numbering (`1`–`14`) in `SOT.md`, resolving the duplicate Section 4 heading and updating internal references and archived provenance pointers in `docs/history/`.
+- Consolidated duplicated telemetry, release/update (`Release and Update Boundary`, `Update Check System`, `Secure Update Foundation`), and authentication (`User Accounts & Claimed Owner Security Model`) contracts in `SOT.md` into single authoritative sections with cross-references while preserving all active requirements, drift notes, and automated document-truth assertions.
+- Preserved completed authentication phase-rollout and `2026-04-25` secure-update milestone narratives verbatim in `docs/history/SOT-DELTAS.md`.
+- Bumped `INTERNAL_VERSION` from `1.4.4.3` to `1.4.4.4`; public `VERSION` remains `1.4.4` and runtime behavior is unchanged.
+
+### Historical documentation consolidation (1.4.4.3)
+- Archived superseded historical documents (`docs/LEDGER.md`, `docs/recipes-unit-aware.md`, `docs/ui_phaseA_postwork.md`, `docs/capabilities.md`, `docs/security/2026-08-25-vulnerability-remediation.md`) into `docs/history/` with provenance and current-authority headers, removing obsolete client-side base-unit conversion and repo-local `BUS_DB=data/app.db` instructions from active discovery paths.
+- Moved the retired `.github/agents/UI Pass.agent.md` tombstone out of active `.github/agents/` discovery to `docs/history/ui-pass-agent-tombstone.md`.
+- Retained `docs/plans/JOB_TRACKING_RESEARCH_AND_IMPLEMENTATION_PLAN.md` unchanged pending an owner authority decision to promote implemented Jobs invariants and `/app/jobs` contracts into `SOT.md` and `API_CONTRACT.md`.
+- Bumped `INTERNAL_VERSION` from `1.4.4.2` to `1.4.4.3`; public `VERSION` remains `1.4.4` and runtime behavior is unchanged.
+
+### Documentation governance (1.4.4.2)
+- Relocated historical v0.11/v0.12 `SoT DELTA` / `SoT Delta` development records and `2026-04-24` update-bridge phase snapshots verbatim from `SOT.md` into `docs/history/SOT-DELTAS.md`, preserving chronology and provenance while consolidating their still-active invariants into `SOT.md`.
+- Updated `SOT.md` and `AGENTS.md` so archived historical provenance is omitted from routine agent orientation and consulted only when investigating historical commit/branch rationale or legacy compatibility origins.
+- Bumped `INTERNAL_VERSION` from `1.4.4.1` to `1.4.4.2`; public `VERSION` remains `1.4.4` and runtime behavior is unchanged.
+
+## [1.4.4] - 2026-12-25
+
+### Release preparation
+- Internal revision 1.4.4.1 validates native folder components and resolved link destinations. Backup uploads return only defined response fields and public error codes.
+- Promoted public `VERSION` from `1.4.3` to `1.4.4` and set `INTERNAL_VERSION` to `1.4.4.0`. Synchronized the Windows version resource, package metadata, SOT, documentation and UI cache keys.
+- Replaced the Start Fresh browser prompt with a masked password dialog, and made a rejected owner password report itself as incorrect.
+- Logged a warning when a saved `local_roots` entry is ignored because it is no longer allowed.
+- Added `.gitattributes` text normalization, corrected the SPDX hint in `scripts/launch.ps1`, and removed stale references to deleted files.
+- See [release notes](docs/releases/v1.4.4.md) for upgrade guidance.
+
+### Security hardening (1.4.3.1)
+- Added browser `Origin` and `Sec-Fetch-Site` validation ahead of `session_guard` on state-changing HTTP methods (`POST`, `PUT`, `PATCH`, `DELETE`) and `GET /app/update/check`, rejecting cross-port localhost and cross-site browser requests with HTTP 403 while preserving pre-login same-origin startup update checks and local CLI requests.
+- Removed the unauthenticated `/brand` static mount of the repository root, served `/favicon.ico` from bundled `core/ui/Logo.ico`, and updated in-app Help, Changelog, and Getting Started links to canonical GitHub repository and wiki URLs.
+- Enforced in-memory `BUSCDBK\0` encrypted container header validation and a 512 MiB ceiling in `stage_uploaded_backup()` before writing to `EXPORTS_DIR`, normalizing staged filenames to `.db.gcm`.
+- Enforced a fail-closed `local_roots` denylist across `core/settings/reader_state.py` and `/settings/reader`, replaced lexical path checks in `core/plans/commit.py` with `resolve_path_under_roots()`, and rejected `HARDLINK` plan commit actions.
+- Hardened `POST /app/system/start-fresh` to create a timestamped SQLite backup snapshot before resetting an existing production database and to fail closed with HTTP 409 (`owner_confirmation_required`) when the target production database has claimed users unless confirmed with an enabled owner password.
+
+### Licensing consolidation and repository hygiene (1.4.3.1)
+- Consolidated repository licensing on `AGPL-3.0-or-later` under `True Good Craft`: moved the root license text to `LICENSE.txt`, restored verbatim FSF AGPLv3 text in `license/LICENSE.md`, removed conflicting PolyForm (`core/LICENSE`, `core/NOTICE`, `core/__init__.py`) and Apache-2.0 (`plugins/*/LICENSE`) notices, and updated `license/COMMERCIAL-LICENSE.md` to clarify free commercial use under AGPLv3 alongside optional custom commercial licensing.
+- Moved capability manifest `"license"` metadata (`AGPL-3.0-or-later`) inside `CapabilityRegistry._manifest_dict()` prior to HMAC signing so emitted manifests pass `validate_signature()`.
+- Expanded `license/THIRD_PARTY_LICENSES.md` across the locked Linux and Windows dependency graphs, removed broken `scripts/tools/add_license_headers.py`, updated `scripts/add_spdx_headers.py` and `scripts/check_spdx_headers.py`, and synchronized two-line `True Good Craft` + `AGPL-3.0-or-later` headers across first-party code files.
+- Renamed `license/CONTRIBUTING.MD` to `license/CONTRIBUTING.md` without conflicting DCO rules, standardized `.github/agents/*.agent.md` filenames, updated `core/brand.py` and `pyproject.toml` (`tgc-bus-core`), added `.editorconfig`, removed duplicate root `COMMERCIAL-LICENSE.md` and `TRADEMARKS.md`, and retired unused legacy files (`core/branding_check.py`, `core/ui/js/cards/tools.js`, `core/ui/js/utils/parser.js`, `migrations/*.sql`, `docs/zero-license-core.md`, `docs/legacy/`, and `reports/release_agent_handoff_pr478.md`).
+- Bumped `INTERNAL_VERSION` from `1.4.3.0` to `1.4.3.1`; public `VERSION` remains `1.4.3`.
+
+## [1.4.3] - 2026-12-25
+
+### Release preparation
+- Promoted public `VERSION` from `1.4.2` to `1.4.3` and reset `INTERNAL_VERSION` from `1.4.2.5` to `1.4.3.0`. Synchronized the Windows version resource, package metadata, SOT, documentation and UI cache keys.
+- See [release notes](docs/releases/v1.4.3.md) for upgrade guidance. Earlier working revisions below record the version at the time of each change.
+
+### Native launcher
+- Switched the Windows tray and executable icon to a bundled ICO and the existing pywin32 bindings. Double-click opens the dashboard. The tray menu retains dashboard, console and quit actions.
+- Removed Pillow and pystray from runtime and build requirements, including the Pillow dependency flagged by CVE-2026-137940. Regenerated both hash locks with uv 0.11.33, removing unused six and Linux python-xlib.
+
+### Security
+- Restricted incoming HTTP hostnames to localhost and 127.0.0.1 for native and Docker installations. Custom deployment hostnames now receive HTTP 400.
+
 ### November maintenance pass
 - Cleared GHSA-xmj3-9gf7-h52w reported by the blocking Windows locked dependency audit by moving the pinned build toolchain `setuptools` 84.0.0 → 84.1.0 in `requirements-build.txt` and `pyproject.toml`, and refreshing only that package in `requirements-windows.lock.txt` with `uv pip compile --upgrade-package setuptools`. No runtime package changed.
 - Applied the SHA-pinned GitHub Actions patch/minor bumps from Dependabot #554 (`actions/setup-python` v7.1.0, `docker/login-action` v4.7.0, `github/codeql-action/upload-sarif` v4.39.1) with the traceability that Dependabot cannot supply.
@@ -298,10 +653,10 @@
 - Bumped `VERSION` from `1.0.3` to `1.0.4`
 - Bumped `INTERNAL_VERSION` from `1.0.3.3` to `1.0.4.0`
 
-## [1.0.3] - Previous Release
+## [1.0.3]
 - Bumped `VERSION` from `1.0.2` to `1.0.3`
 
-## [Unreleased]
+## Historical development notes
 
 ### Changed
 - Bumped `INTERNAL_VERSION` from `1.1.1.14` to `1.1.1.15` for the recovery UI entry-point patch without changing public `VERSION`.

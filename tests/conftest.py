@@ -1,4 +1,4 @@
-# Copyright (C) 2025 BUS Core Authors
+# Copyright (C) 2025-2026 True Good Craft
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
 from __future__ import annotations
@@ -32,7 +32,6 @@ _SESSION_INVENTORY_JOURNAL = str(_PYTEST_SESSION_ROOT / "journals" / "inventory.
 _SESSION_MANUFACTURING_JOURNAL = str(_PYTEST_SESSION_ROOT / "journals" / "manufacturing.jsonl")
 os.environ["BUS_INVENTORY_JOURNAL"] = _SESSION_INVENTORY_JOURNAL
 os.environ["BUS_MANUFACTURING_JOURNAL"] = _SESSION_MANUFACTURING_JOURNAL
-os.environ["BUS_DISABLE_INDEX"] = "1"
 os.environ["BUS_DEV"] = "0"
 
 
@@ -89,6 +88,7 @@ BUS_MODULES_TO_RESET = [
     "core.services.models",
     "core.services.stock_mutation",
     "core.services.update",
+    "core.settings.reader_state",
     "core.telemetry",
     "core.telemetry.client",
     "tgc.bootstrap_fs",
@@ -148,7 +148,6 @@ def _isolated_bus_client(
     monkeypatch.setenv("LOCALAPPDATA", str(local_app_data))
     monkeypatch.setenv("BUSCORE_HOME", str(root / "BusCoreHome"))
     monkeypatch.setenv("BUS_DEV", bus_dev)
-    monkeypatch.setenv("BUS_DISABLE_INDEX", "1")
     inventory_journal = os.environ.get("BUS_INVENTORY_JOURNAL")
     if not inventory_journal or inventory_journal == _SESSION_INVENTORY_JOURNAL:
         inventory_journal = str(root / "journals" / "inventory.jsonl")
@@ -191,7 +190,7 @@ def _isolated_bus_client(
 
     set_writes_enabled(True)
     try:
-        with TestClient(api_http.APP) as client:
+        with TestClient(api_http.APP, base_url="http://127.0.0.1:8765") as client:
             session_token = api_http._load_or_create_token()
             api_http.app.state.app_state.tokens._rec.token = session_token
             client.headers.update({"Cookie": f"bus_session={session_token}"})
@@ -214,6 +213,18 @@ def _isolated_bus_client(
         api_http.app.state.allow_writes = False
         engine_module.dispose_engine()
         _close_bus_logger()
+
+
+@pytest.fixture()
+def offline_manifest_fetch(monkeypatch: pytest.MonkeyPatch):
+    """Exercise the real update route and service without a Lighthouse request."""
+    from unittest.mock import Mock
+
+    from core.services.update import UpdateCheckError, UpdateService
+
+    fetch = Mock(side_effect=UpdateCheckError("network_error", "Offline test"))
+    monkeypatch.setattr(UpdateService, "_http_fetch_manifest", staticmethod(fetch))
+    return fetch
 
 
 @pytest.fixture()

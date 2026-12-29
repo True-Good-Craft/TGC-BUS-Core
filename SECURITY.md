@@ -18,6 +18,14 @@ Do not open public issues for unpatched security defects.
 
 BUS Core `1.4.x` is the currently supported release line. Security fixes are prepared on a branch, verified against the supported runtime and release targets, and released only after owner approval. Do not send live credentials, private business data, or an unredacted production database with a report.
 
+## Local access and account setup
+
+The default deployment is for local use. Docker Compose publishes port 8765 on loopback. Until the first owner is created, local callers can bootstrap a session through `GET /session/token`. Anyone with access to that local service can potentially act with owner permissions. Set up the owner before sharing access.
+
+Once claimed, protected routes require a database-backed session and enforce applicable permissions. The bootstrap endpoint returns `login_required`. Some routes remain public, including health and update discovery. A performed update check can make an outbound request. Staging requires authentication, update permission and write access.
+
+For a private report, include the affected version, deployment method and whether an owner exists. Redact cookies, tokens, recovery codes and identifying paths from logs and screenshots.
+
 ## Bandit Policy (BUS Core)
 
 This repository uses Bandit to improve real security posture, not to force scanner-clean refactors.
@@ -33,15 +41,14 @@ Rules:
 
 Current CI security workflow: `.github/workflows/security-audit.yml`.
 
-- Bandit runs on `core`, `tgc`, `scripts`, and `launcher.py`.
-- Low-severity Bandit findings are reported in advisory mode.
-- Medium and High Bandit findings fail CI.
-- `pip-audit` blocks on the hash-locked Python 3.12 Linux and Python 3.11 Windows dependency graphs.
+- Bandit runs on `core`, `tgc`, `scripts`, `fuzz` and `launcher.py`.
+- A single scan through `scripts/check_bandit.py` reports all findings. Low severity is advisory. Medium or High findings, scanner failures and incomplete reports block CI.
+- `pip-audit` checks the locked runtime and test dependencies for Python 3.12 on Linux and Python 3.11 on Windows. The Linux fuzz dependency audit also blocks CI.
 - General CI installs those same reviewed locks and runs the regression suite on both targets.
 
 This security workflow and the April/August 2026 hardening passes are internal repository hardening evidence. They are not an independent audit, penetration test, OWASP certification, enterprise-readiness claim, or proof that BUS Core is safe for LAN/public multi-user hosting by default.
 
-Known remaining work includes structured security audit events, backup/restore operator safeguards, further fallback-secret hardening, and explicit plugin/provider trust-boundary enforcement.
+Authentication and user management already record audit events. Remaining work includes broader audit coverage, backup/restore operator safeguards, further fallback-secret hardening, and explicit plugin/provider trust-boundary enforcement.
 
 Current workflow exclusions are limited to tests, build/runtime outputs, virtual environments, caches, and local temporary tooling directories:
 

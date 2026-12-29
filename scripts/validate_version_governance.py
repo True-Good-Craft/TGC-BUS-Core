@@ -1,10 +1,12 @@
+# Copyright (C) 2025-2026 True Good Craft
+# SPDX-License-Identifier: AGPL-3.0-or-later
+
 from __future__ import annotations
 
+import ast
 import re
 import sys
 from pathlib import Path
-
-import tomllib
 
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -17,17 +19,42 @@ SEMVER_RE = re.compile(r"^[0-9]+\.[0-9]+\.[0-9]+$")
 INTERNAL_RE = re.compile(r"^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$")
 
 
-def read_version_constants() -> tuple[str | None, str | None]:
-    text = VERSION_FILE.read_text(encoding="utf-8")
-    version_match = re.search(r'^VERSION\s*=\s*"([^"]+)"\s*$', text, re.MULTILINE)
-    internal_match = re.search(r'^INTERNAL_VERSION\s*=\s*"([^"]+)"\s*$', text, re.MULTILINE)
-    return (
-        version_match.group(1) if version_match else None,
-        internal_match.group(1) if internal_match else None,
-    )
+def read_version_constant(text: str, name: str) -> str:
+    """Return the one double-quoted literal assigned to ``name``.
+
+    The source is parsed, never imported or executed. Raises ValueError when the
+    value is missing, assigned more than once or written in any other form.
+    """
+    text = text.replace("\r\n", "\n").replace("\r", "\n")
+    try:
+        tree = ast.parse(text)
+    except (SyntaxError, ValueError) as exc:
+        raise ValueError(f"cannot read {name}: the file is not valid Python.") from exc
+
+    targets = []
+    imports = 0
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Name) and node.id == name and not isinstance(node.ctx, ast.Load):
+            targets.append(node)
+        elif isinstance(node, (ast.Import, ast.ImportFrom)):
+            imports += sum((alias.asname or alias.name) in (name, "*") for alias in node.names)
+    if not targets and not imports:
+        raise ValueError(f"{name} is missing.")
+    if len(targets) + imports > 1:
+        raise ValueError(f"{name} is assigned more than once.")
+
+    lines = text.split("\n")
+    for node in tree.body:
+        if isinstance(node, ast.Assign) and node.targets == targets:
+            match = re.fullmatch(rf'{name}\s*=\s*"([^"]+)"\s*', lines[node.lineno - 1])
+            if match:
+                return match.group(1)
+    raise ValueError(f'{name} must be a top-level line written as {name} = "...".')
 
 
 def read_pyproject_version() -> str | None:
+    import tomllib  # Python 3.11+. Kept local so the change-trace guard can import this module.
+
     data = tomllib.loads(PYPROJECT_FILE.read_text(encoding="utf-8"))
     project = data.get("project", {})
     version = project.get("version")
@@ -52,21 +79,38 @@ def read_windows_version(label: str) -> str | None:
 def main() -> int:
     errors: list[str] = []
 
-    version, internal_version = read_version_constants()
-    if version is None:
-        errors.append("core/version.py: failed to read VERSION.")
-    elif not SEMVER_RE.fullmatch(version):
+    constants: dict[str, str] = {}
+    try:
+        source = VERSION_FILE.read_text(encoding="utf-8-sig")
+    except FileNotFoundError:
+        errors.append("core/version.py: file is missing.")
+    except (OSError, UnicodeDecodeError) as exc:
+        errors.append(f"core/version.py: file is unreadable ({type(exc).__name__}).")
+    else:
+        for name in ("VERSION", "INTERNAL_VERSION"):
+            try:
+                constants[name] = read_version_constant(source, name)
+            except ValueError as exc:
+                errors.append(f"core/version.py: {exc}")
+    version = constants.get("VERSION")
+    internal_version = constants.get("INTERNAL_VERSION")
+
+    if version is not None and not SEMVER_RE.fullmatch(version):
         errors.append(
             f"core/version.py: VERSION must be strict SemVer X.Y.Z, found {version!r}."
         )
 
-    if internal_version is None:
-        errors.append("core/version.py: failed to read INTERNAL_VERSION.")
-    elif not INTERNAL_RE.fullmatch(internal_version):
-        errors.append(
-            "core/version.py: INTERNAL_VERSION must be X.Y.Z.R, "
-            f"found {internal_version!r}."
-        )
+    if internal_version is not None:
+        if not INTERNAL_RE.fullmatch(internal_version):
+            errors.append(
+                "core/version.py: INTERNAL_VERSION must be X.Y.Z.R, "
+                f"found {internal_version!r}."
+            )
+        elif version is not None and internal_version.rsplit(".", 1)[0] != version:
+            errors.append(
+                f"core/version.py: INTERNAL_VERSION must be {version}.R to match VERSION, "
+                f"found {internal_version!r}."
+            )
 
     pyproject_version = read_pyproject_version()
     if pyproject_version is None:

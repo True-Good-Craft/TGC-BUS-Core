@@ -19,7 +19,7 @@
 
 """Runtime utilities for BUS Core."""
 
-__all__ = ["CoreAlpha", "PolicyDecision", "PROBE_TIMEOUT_SEC"]
+__all__ = ["CoreAlpha", "PolicyDecision"]
 
 
 def __getattr__(name: str):
@@ -31,8 +31,4 @@ def __getattr__(name: str):
         from .policy import PolicyDecision
 
         return PolicyDecision
-    if name == "PROBE_TIMEOUT_SEC":
-        from .probe import PROBE_TIMEOUT_SEC
-
-        return PROBE_TIMEOUT_SEC
     raise AttributeError(name)

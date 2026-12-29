@@ -1,8 +1,14 @@
+# Copyright (C) 2025-2026 True Good Craft
+# SPDX-License-Identifier: AGPL-3.0-or-later
+
 from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
 
+
+@pytest.mark.api
 def test_canonical_endpoints_exist(bus_client):
     app = bus_client["api_http"].APP
     openapi_paths = app.openapi().get("paths", {})
@@ -43,6 +49,7 @@ def test_canonical_endpoints_exist(bus_client):
     assert not missing, f"canonical routes missing from OpenAPI: {sorted(missing)}"
 
 
+@pytest.mark.api
 def test_legacy_wrappers_emit_deprecation_header(bus_client, monkeypatch):
     client = bus_client["client"]
 
@@ -59,6 +66,7 @@ def test_legacy_wrappers_emit_deprecation_header(bus_client, monkeypatch):
     assert dict(run_resp.headers).get("x-bus-deprecation") == "/app/manufacture"
 
 
+@pytest.mark.api
 def test_manufacture_rejects_legacy_quantity_key(bus_client):
     client = bus_client["client"]
     resp = client.post("/app/manufacture", json={"quantity": "1", "uom": "ea", "recipe_id": 1})
@@ -67,6 +75,7 @@ def test_manufacture_rejects_legacy_quantity_key(bus_client):
     assert "quantity" in resp.json()["detail"]["keys"]
 
 
+@pytest.mark.api
 def test_ledger_purchase_wrapper_defaults_uom_for_non_count_item(bus_client):
     client = bus_client["client"]
     engine = bus_client["engine"]
@@ -86,6 +95,7 @@ def test_ledger_purchase_wrapper_defaults_uom_for_non_count_item(bus_client):
     assert dict(resp.headers).get("x-bus-deprecation") == "/app/purchase"
 
 
+@pytest.mark.api
 def test_canonical_stock_endpoints_invalid_uom_400(bus_client):
     client = bus_client["client"]
     engine = bus_client["engine"]
@@ -104,6 +114,7 @@ def test_canonical_stock_endpoints_invalid_uom_400(bus_client):
     assert resp.status_code == 400
 
 
+@pytest.mark.unit
 def test_route_modules_forbid_mutation_primitives():
     route_dir = Path("core/api/routes")
     bad_tokens = ("add_batch", "fifo_consume", "append_inventory")
@@ -116,6 +127,7 @@ def test_route_modules_forbid_mutation_primitives():
     assert not offenders, f"Forbidden mutation primitives found: {offenders}"
 
 
+@pytest.mark.unit
 def test_jobs_phase1_forbids_authority_mutation_primitives():
     checked_files = [Path("core/api/routes/jobs.py"), Path("core/services/jobs.py")]
     bad_tokens = (
@@ -138,6 +150,7 @@ def test_jobs_phase1_forbids_authority_mutation_primitives():
     assert not offenders, f"Jobs Phase 1 must stay non-authoritative: {offenders}"
 
 
+@pytest.mark.unit
 def test_route_modules_forbid_uom_guessing():
     route_dir = Path("core/api/routes")
     bad_tokens = ('setdefault("uom"', 'uom = "mc"', 'uom = "ea"')
@@ -150,6 +163,7 @@ def test_route_modules_forbid_uom_guessing():
     assert not offenders, f"Forbidden UOM guessing found: {offenders}"
 
 
+@pytest.mark.unit
 def test_legacy_home_transaction_widget_is_not_mounted():
     app_js = Path("core/ui/app.js").read_text(encoding="utf-8")
 

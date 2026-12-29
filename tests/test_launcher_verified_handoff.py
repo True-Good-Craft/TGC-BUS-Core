@@ -1,3 +1,6 @@
+# Copyright (C) 2025-2026 True Good Craft
+# SPDX-License-Identifier: AGPL-3.0-or-later
+
 from __future__ import annotations
 
 import importlib
@@ -73,8 +76,6 @@ def _stub_crypto(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def _import_launcher(monkeypatch: pytest.MonkeyPatch):
     _stub_crypto(monkeypatch)
-    fake_pystray = types.SimpleNamespace(Menu=object, MenuItem=object, Icon=object)
-    monkeypatch.setitem(sys.modules, "pystray", fake_pystray)
     sys.modules.pop("launcher", None)
     return importlib.import_module("launcher")
 

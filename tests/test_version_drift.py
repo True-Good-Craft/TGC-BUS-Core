@@ -1,10 +1,15 @@
+# Copyright (C) 2025-2026 True Good Craft
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""Drift guard: one canonical version source, no hardcoded semver in UI JS."""
+"""Drift guard: one version source, no semver in UI JS, no outdated release information."""
 import re
 import tomllib
 from pathlib import Path
 
+import pytest
+
 from core.version import INTERNAL_VERSION, VERSION
+
+pytestmark = pytest.mark.unit
 
 REPO_ROOT = Path(__file__).parent.parent
 UI_JS_DIR = REPO_ROOT / "core" / "ui" / "js"
@@ -169,3 +174,174 @@ def test_governance_wrapper_rejects_an_unusable_repo_venv_before_fallback():
     assert 'Get-Command "python" -CommandType Application -ErrorAction Stop' in script
     assert "validate_version_governance.py" in script
     assert "validate_change_trace.py" in script
+
+
+# Release information. Both rules only read text. Neither says whether a version is published.
+PRODUCT_CLAIM_DOCS = ("README.md", "SOT.md")
+PRODUCT_VERSION_RE = re.compile(
+    r"\bBUS[ -]Core(?:\*\*)?[ \t]+[vV]?(?P<version>\d+\.\d+\.\d+)(?!\.?\d)"
+)
+# A version counts as a current claim only in these shapes, so history can still name old releases.
+CURRENT_AFTER_RE = re.compile(
+    r"(?:\*\*)?(?:['\u2019]s\b|[ \t]+(?:(?:now|currently)[ \t]+)?"
+    r"(?:includes|supports|makes|provides|ships|uses|offers|adds|requires|runs"
+    r"|has(?![ \t]+been\b)|is(?![ \t]+(?:superseded|retired|deprecated|no[ \t]+longer)\b))\b)"
+)
+CURRENT_BEFORE_RE = re.compile(
+    r"\b(?:current|latest)(?:[ \t]+(?:public|stable))?(?:[ \t]+(?:release|version))?"
+    r"(?:[ \t]+is|:)?[ \t]+(?:\*\*)?(?:TGC[ \t]+)?$",
+    re.IGNORECASE,
+)
+HISTORICAL_RE = re.compile(
+    r"\b(?:since|as of|before|after|until|from|in|with|prior to)[ \t]+(?:\*\*)?(?:TGC[ \t]+)?$"
+    r"|\b(?:historical(?:ly)?|previously|formerly)\b",
+    re.IGNORECASE,
+)
+SENTENCE_END_RE = re.compile(r"(?<=[.!?])[ \t]+")
+FENCE_RE = re.compile(r" {0,3}(`{3,}|~{3,})")
+CODE_SPAN_RE = re.compile(r"(`+)(.+?)\1")
+H2_RE = re.compile(r" {0,3}##(?:[ \t]|$)")
+UNRELEASED_H2_RE = re.compile(r" {0,3}##[ \t]+\[?Unreleased\b", re.IGNORECASE)
+
+
+def _prose_lines(text: str):
+    """Yield (line number, line) for Markdown outside code blocks and code examples."""
+    fence = ""
+    indented_code = False
+    previous_blank = True
+    for number, line in enumerate(text.splitlines(), 1):
+        marker = FENCE_RE.match(line)
+        if fence:
+            if marker and marker.group(1).startswith(fence) and not line[marker.end():].strip():
+                fence = ""
+            continue
+        if marker:
+            fence = marker.group(1)
+            continue
+        blank = not line.strip()
+        if not blank:
+            indented_code = line.startswith(("    ", "\t")) and (indented_code or previous_blank)
+        previous_blank = blank
+        if indented_code:
+            continue
+        # A code span naming the product is an example. Other spans keep their text.
+        yield number, CODE_SPAN_RE.sub(lambda m: " " if "BUS" in m.group(2) else m.group(2), line)
+
+
+def product_claim_errors(path: str, text: str, version: str) -> list[str]:
+    errors = []
+    for number, line in _prose_lines(text):
+        for match in PRODUCT_VERSION_RE.finditer(line):
+            found = match.group("version")
+            sentence = SENTENCE_END_RE.split(line[: match.start()])[-1]
+            if found == version or HISTORICAL_RE.search(sentence):
+                continue
+            if CURRENT_AFTER_RE.match(line, match.end()) or CURRENT_BEFORE_RE.search(sentence):
+                errors.append(
+                    f"{path}:{number}: product version claim: found {found}, expected {version}. "
+                    "Update or remove the number."
+                )
+    return errors
+
+
+def unreleased_heading_errors(path: str, text: str) -> list[str]:
+    headings = [
+        (number, bool(UNRELEASED_H2_RE.match(line)))
+        for number, line in _prose_lines(text)
+        if H2_RE.match(line)
+    ]
+    unreleased = [number for number, is_unreleased in headings if is_unreleased]
+    if not unreleased:
+        return [f"{path}: no Unreleased H2 heading. Add '## [Unreleased]' above the releases."]
+    errors = []
+    if not headings[0][1]:
+        errors.append(f"{path}:{headings[0][0]}: the first H2 heading must be Unreleased.")
+    errors.extend(
+        f"{path}:{number}: duplicate Unreleased heading (first at line {unreleased[0]}). Retitle it."
+        for number in unreleased[1:]
+    )
+    return errors
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "BUS Core v1.4.3 includes an optional client.",
+        "* Telemetry: BUS Core v1.4.3's client is optional.",
+        "BUS Core v1.4.3 makes optional update checks.",
+        "**BUS Core** v1.4.3 supports Docker.",
+        "**BUS Core v1.4.3** is the newest build.",
+        "The current release is BUS-Core 1.4.3.",
+        "BUS Core `v1.4.3` includes a client.",
+        "Backups changed since v1.2.0. BUS Core v1.4.3 includes them.",
+    ],
+)
+def test_outdated_current_product_claim_is_reported(line):
+    assert product_claim_errors("DOC.md", f"# Title\n\n{line}\n", "9.8.7") == [
+        "DOC.md:3: product version claim: found 1.4.3, expected 9.8.7. Update or remove the number."
+    ]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "BUS Core v9.8.7 includes a client.",
+        "Since BUS Core v1.3.0, backups are encrypted.",
+        "In BUS Core v1.2.0's installer the EXE was unsigned.",
+        "BUS Core v1.2.0 was unsigned.",
+        "BUS Core v1.2.0 is superseded by v1.2.1.",
+        "Historically, BUS Core v1.2.0 uses an unsigned EXE.",
+        "## BUS Core v1.3.0 release notes",
+        "Release `v1.2.0` is superseded by `v1.2.1`.",
+        "Lighthouse 1.27.0 is verified. Python 3.12 is used. BUS Core uses SQLite.",
+        "BUS Core v1.4.3.2 includes an internal revision.",
+        "Write `BUS Core v1.4.3 includes` as the example.",
+        "```text\nBUS Core v1.4.3 includes a client.\n```",
+        "~~~~\n~~~\nBUS Core v1.4.3 includes a client.\n~~~~",
+        "Example:\n\n    BUS Core v1.4.3 includes a client.",
+    ],
+)
+def test_history_examples_and_other_numbers_are_not_claims(text):
+    assert product_claim_errors("DOC.md", text, "9.8.7") == []
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "## [Unreleased]\n\n## [9.8.7] - 2030-01-02\n\n## [9.8.6] - 2030-01-01\n",
+        # Release headings are deliberately not compared with VERSION.
+        "## [Unreleased]\n\n## [1.0.0]\n\n## [1.0.0]\n\n## Historical development notes\n",
+        "## [Unreleased]\n\n### Unreleased follow-ups\n\n```md\n## [Unreleased]\n```\n",
+    ],
+)
+def test_one_leading_unreleased_heading_is_accepted(text):
+    assert unreleased_heading_errors("LOG.md", text) == []
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        (
+            "## [Unreleased]\n## [9.8.7]\n## [Unreleased]\n",
+            ["LOG.md:3: duplicate Unreleased heading (first at line 1). Retitle it."],
+        ),
+        ("## [9.8.7]\n## [Unreleased]\n", ["LOG.md:1: the first H2 heading must be Unreleased."]),
+        (
+            "# Changelog\n\n```md\n## [Unreleased]\n```\n## [9.8.7]\n",
+            ["LOG.md: no Unreleased H2 heading. Add '## [Unreleased]' above the releases."],
+        ),
+    ],
+)
+def test_unreleased_heading_problems_are_reported(text, expected):
+    assert unreleased_heading_errors("LOG.md", text) == expected
+
+
+@pytest.mark.parametrize("path", PRODUCT_CLAIM_DOCS)
+def test_repository_documents_have_no_outdated_product_claim(path):
+    text = (REPO_ROOT / path).read_text(encoding="utf-8")
+    assert product_claim_errors(path, text, VERSION) == []
+
+
+def test_repository_changelog_has_one_leading_unreleased_heading():
+    text = (REPO_ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
+    assert unreleased_heading_errors("CHANGELOG.md", text) == []

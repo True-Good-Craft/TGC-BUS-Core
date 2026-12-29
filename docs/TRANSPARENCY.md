@@ -24,13 +24,13 @@ Canonical Windows state is rooted under `%LOCALAPPDATA%\BUSCore`. Key classes in
 - capability and telemetry state under `state\`;
 - verified update cache/state under `updates\`.
 
-See `03_DATA_CONFIG_AND_STATE_MODEL.md` and `docs/DATA_LIFECYCLE.md` for the exact authority and retention model. Some repo-local mutable plugin/index files remain documented drift.
+See `03_DATA_CONFIG_AND_STATE_MODEL.md` and `docs/DATA_LIFECYCLE.md` for the exact authority and retention model. Repo-local plugin settings files from earlier versions are left in place and unused.
 
 ## External integrations
 
 Normal local operation does not require Lighthouse, Google, Managed BUS, or any other hosted service.
 
-- Google OAuth/Drive calls occur only for that configured integration.
+- BUS Core has no Google sign-in, Google settings or Drive listing, and no route or startup step calls Google. See `docs/DATA_LIFECYCLE.md` for values an earlier version may have saved.
 - Update discovery fetches the configured manifest host. The default is Lighthouse.
 - Guarded manual staging re-fetches trusted manifest metadata and downloads the declared artifact.
 - Optional product telemetry uses the fixed Lighthouse schema-1.0 endpoint only after disclosure is acknowledged and telemetry remains enabled.
@@ -40,16 +40,17 @@ Update-route analytics and product-event telemetry are separate evidence streams
 ## Product telemetry controls and evidence
 
 - Effective delivery requires both `telemetry.enabled` and `telemetry.disclosure_acknowledged`.
-- Payload construction is strict and allowlisted.
+- In claimed mode, `settings.manage` controls the installation-wide choice. The separate sharing buttons still work when business writes are disabled. Reading status requires `settings.read`.
+- Payload construction is strict and allowlisted. Restore attempts, restore completions and import successes or failures can repeat. A successful restore can generate both completion events.
 - Pending and dead-letter retention are bounded to 100 records each.
 - Delivery requires a 2xx response acknowledging the exact event ID.
 - Retry is trigger-driven, limited to three attempts, and has no shutdown flush guarantee.
-- Disabling blocks new emits/new flush starts and best-effort replaces pending/dead-letter file contents with empty arrays. It does not cancel a sender request already in flight. Cumulative state counters and acknowledged milestone keys remain.
+- Disabling blocks new emits/new flush starts and best-effort replaces pending/dead-letter file contents with empty arrays. An active batch can continue, including any request already in flight. Cumulative state counters and acknowledged milestone keys remain.
 - Product telemetry failure never blocks normal local work.
 
 The accurate runtime snapshot is protected `GET /app/telemetry/status` on an already-running authorized instance. It does not flush or contact Lighthouse, but the request is logged and claimed auth may update session activity.
 
-Current Home telemetry text and the telemetry value in `/transparency.report` are hardcoded off and are not telemetry authorities. `/transparency.report` remains useful for policy, plugin/capability, and path transparency only.
+Current Home telemetry text and the telemetry value in `/transparency.report` are hardcoded off and are not telemetry authorities. `/transparency.report` remains useful for policy, capability, and path transparency only.
 
 ## Operator checklist
 

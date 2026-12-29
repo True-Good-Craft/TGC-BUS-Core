@@ -1,10 +1,12 @@
+# Copyright (C) 2025-2026 True Good Craft
 # SPDX-License-Identifier: AGPL-3.0-or-later
 from __future__ import annotations
 
 import base64
+import os
 import zipfile
 from decimal import Decimal
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 
 import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
@@ -31,6 +33,28 @@ SAFE_SEGMENT = st.text(
     max_size=16,
 )
 SAFE_PARTS = st.lists(SAFE_SEGMENT, min_size=1, max_size=5)
+
+
+# The round-trip property requires actual filesystem names. Keep arbitrary
+# payloads and traversal cases independent of this positive-input restriction.
+def _windows_filename(segment: str) -> bool:
+    if hasattr(os.path, "isreserved"):
+        return not os.path.isreserved(segment)
+    return not PureWindowsPath(segment).is_reserved()
+
+
+FILESYSTEM_PARTS = (
+    st.lists(SAFE_SEGMENT.filter(_windows_filename), min_size=1, max_size=5)
+    if os.name == "nt" else SAFE_PARTS
+)
+
+
+@pytest.mark.parametrize("name", ["NUL", "con", "PrN", "COM1", "lpt9"])
+def test_device_names_are_not_windows_filename_examples(name: str) -> None:
+    assert not _windows_filename(name)
+    assert _windows_filename(name + "_file")
+
+
 JSON_SCALAR = st.one_of(
     st.none(),
     st.booleans(),
@@ -52,7 +76,7 @@ def _fixed_root(name: str) -> Path:
     return (Path.cwd() / name).resolve(strict=False)
 
 
-@given(SAFE_PARTS)
+@given(FILESYSTEM_PARTS)
 @settings(max_examples=80)
 def test_relative_paths_resolve_only_below_allowed_root(parts: list[str]) -> None:
     root = _fixed_root(".hypothesis-path-root")
@@ -76,7 +100,7 @@ def test_explicit_parent_traversal_is_always_rejected(
         resolve_path_under_roots(malicious, [root])
 
 
-@given(SAFE_PARTS)
+@given(FILESYSTEM_PARTS)
 @settings(max_examples=80)
 def test_rid_round_trip_preserves_an_in_root_path(parts: list[str]) -> None:
     root = _fixed_root(".hypothesis-rid-root")

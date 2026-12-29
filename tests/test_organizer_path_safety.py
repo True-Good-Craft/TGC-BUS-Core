@@ -1,3 +1,6 @@
+# Copyright (C) 2025-2026 True Good Craft
+# SPDX-License-Identifier: AGPL-3.0-or-later
+
 from __future__ import annotations
 
 from pathlib import Path
@@ -20,6 +23,7 @@ def _assert_under(path_value: str, root: Path) -> None:
     Path(path_value).resolve(strict=False).relative_to(root.resolve(strict=False))
 
 
+@pytest.mark.integration
 def test_valid_in_root_duplicate_scan_succeeds(bus_client, monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
     client = bus_client["client"]
     root = tmp_path / "allowed"
@@ -44,6 +48,7 @@ def test_valid_in_root_duplicate_scan_succeeds(bus_client, monkeypatch: pytest.M
     assert Path(action.meta["dst_parent_path"]).resolve(strict=False) == quarantine.resolve(strict=False)
 
 
+@pytest.mark.integration
 def test_valid_in_root_rename_plan_succeeds(bus_client, monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
     client = bus_client["client"]
     root = tmp_path / "allowed"
@@ -64,6 +69,7 @@ def test_valid_in_root_rename_plan_succeeds(bus_client, monkeypatch: pytest.Monk
     _assert_under(action.meta["dst_path"], start)
 
 
+@pytest.mark.integration
 @pytest.mark.parametrize(
     "bad_start",
     [
@@ -97,6 +103,7 @@ def test_traversal_and_platform_start_paths_rejected(
     assert "server" not in response.text
 
 
+@pytest.mark.integration
 @pytest.mark.parametrize("endpoint", ["/organizer/duplicates/plan", "/organizer/rename/plan"])
 def test_absolute_path_outside_configured_root_rejected(
     bus_client,
@@ -117,6 +124,7 @@ def test_absolute_path_outside_configured_root_rejected(
     assert str(outside) not in response.text
 
 
+@pytest.mark.integration
 @pytest.mark.parametrize(
     "bad_name",
     [
@@ -154,6 +162,7 @@ def test_malicious_normalized_name_cannot_escape_approved_root(
     assert "server" not in response.text
 
 
+@pytest.mark.integration
 def test_duplicate_quarantine_outside_approved_root_rejected(
     bus_client,
     monkeypatch: pytest.MonkeyPatch,
@@ -178,6 +187,7 @@ def test_duplicate_quarantine_outside_approved_root_rejected(
     assert str(outside) not in response.text
 
 
+@pytest.mark.unit
 def test_organizer_path_sinks_route_through_pathsafe_helper() -> None:
     repo_root = Path(__file__).resolve().parents[1]
     api_source = (repo_root / "core/organizer/api.py").read_text(encoding="utf-8")

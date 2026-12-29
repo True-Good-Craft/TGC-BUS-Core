@@ -58,3 +58,9 @@ Users are responsible for maintaining backups.
 This notice complements the **GNU Affero General Public License v3 (AGPLv3)** and the BUS Core EULA.
 
 Those documents contain the full legal terms governing use of the software.
+
+---
+
+## Artwork credit
+
+Images and icons in core/ui: created by True Good Craft with AI assistance.

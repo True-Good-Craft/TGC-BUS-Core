@@ -1,3 +1,6 @@
+# Copyright (C) 2025-2026 True Good Craft
+# SPDX-License-Identifier: AGPL-3.0-or-later
+
 from __future__ import annotations
 
 import importlib
@@ -29,8 +32,6 @@ def _write_lock(path: Path, *, pid: int, db_path: Path, port: int | None = 8765)
 
 def _import_launcher(monkeypatch: pytest.MonkeyPatch):
     _stub_crypto(monkeypatch)
-    fake_pystray = types.SimpleNamespace(Menu=object, MenuItem=object, Icon=object)
-    monkeypatch.setitem(sys.modules, "pystray", fake_pystray)
     sys.modules.pop("launcher", None)
     return importlib.import_module("launcher")
 
@@ -109,6 +110,7 @@ def _stub_windows_broker(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setitem(sys.modules, "core.win.sandbox", sandbox_mod)
 
 
+@pytest.mark.integration
 def test_launcher_preflight_blocks_live_owner(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     db_path = tmp_path / "data" / "app.db"
     monkeypatch.setenv("BUS_DB", str(db_path))
@@ -136,6 +138,7 @@ def test_launcher_preflight_blocks_live_owner(tmp_path: Path, monkeypatch: pytes
     assert "port=9999" in message
 
 
+@pytest.mark.unit
 def test_launcher_duplicate_exit_uses_friendly_message(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -169,6 +172,7 @@ def test_launcher_duplicate_exit_uses_friendly_message(
     assert logged == ["BUS Core is already running for this database. pid=123456 port=9999"]
 
 
+@pytest.mark.integration
 def test_launcher_preflight_recovers_stale_lock(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     db_path = tmp_path / "data" / "app.db"
     monkeypatch.setenv("BUS_DB", str(db_path))
@@ -195,6 +199,7 @@ def test_launcher_preflight_recovers_stale_lock(tmp_path: Path, monkeypatch: pyt
         lock.release()
 
 
+@pytest.mark.integration
 def test_different_bus_db_paths_are_independent(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "LocalAppData"))
     import core.runtime.instance_lock as instance_lock
@@ -213,6 +218,7 @@ def test_different_bus_db_paths_are_independent(tmp_path: Path, monkeypatch: pyt
         lock.release()
 
 
+@pytest.mark.integration
 def test_server_only_startup_still_blocks_on_live_owner(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     db_path = tmp_path / "data" / "app.db"
     monkeypatch.setenv("BUS_DB", str(db_path))
@@ -237,5 +243,5 @@ def test_server_only_startup_still_blocks_on_live_owner(tmp_path: Path, monkeypa
     from fastapi.testclient import TestClient
 
     with pytest.raises(instance_lock.InstanceOwnershipError):
-        with TestClient(api_http.APP):
+        with TestClient(api_http.APP, base_url="http://127.0.0.1:8765"):
             pass

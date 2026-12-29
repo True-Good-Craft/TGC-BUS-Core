@@ -1,3 +1,4 @@
+# Copyright (C) 2025-2026 True Good Craft
 # SPDX-License-Identifier: AGPL-3.0-or-later
 from __future__ import annotations
 
@@ -21,6 +22,7 @@ from core.auth.sessions import hash_session_token
 from core.auth.store import normalize_username
 
 
+@pytest.mark.unit
 def test_password_hash_verifies_correct_password_and_records_scheme():
     encoded = hash_password("correct horse battery staple")
 
@@ -29,6 +31,7 @@ def test_password_hash_verifies_correct_password_and_records_scheme():
     assert verify_password("correct horse battery staple", encoded) is True
 
 
+@pytest.mark.unit
 def test_password_hash_rejects_wrong_password():
     encoded = hash_password("correct horse battery staple")
 
@@ -36,6 +39,7 @@ def test_password_hash_rejects_wrong_password():
     assert verify_password("correct horse battery staple", "not-a-valid-hash") is False
 
 
+@pytest.mark.unit
 def test_password_hash_rejects_blank_or_short_passwords():
     with pytest.raises(ValueError, match="password_required"):
         hash_password("   ")
@@ -43,6 +47,7 @@ def test_password_hash_rejects_blank_or_short_passwords():
         hash_password("x" * (MIN_PASSWORD_LENGTH - 1))
 
 
+@pytest.mark.unit
 def test_session_token_hash_is_deterministic_and_hides_raw_token():
     token = "raw-session-token-for-test"
 
@@ -54,6 +59,7 @@ def test_session_token_hash_is_deterministic_and_hides_raw_token():
     assert token not in first
 
 
+@pytest.mark.unit
 def test_default_permissions_and_roles_are_deterministic():
     first = default_role_bundles()
     second = default_role_bundles()
@@ -71,11 +77,13 @@ def test_default_permissions_and_roles_are_deterministic():
         assert permissions == tuple(sorted(permissions))
 
 
+@pytest.mark.unit
 def test_username_normalization_is_stable():
     assert normalize_username("  Owner.Name  ") == "owner.name"
     assert normalize_username("OWNER   NAME") == "owner name"
 
 
+@pytest.mark.integration
 def test_audit_event_helper_adds_sorted_detail_json(bus_client):
     engine_module = bus_client["engine"]
     bus_client["api_http"].startup_migrations()

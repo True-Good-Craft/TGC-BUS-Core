@@ -1,11 +1,14 @@
+# Copyright (C) 2025-2026 True Good Craft
 # SPDX-License-Identifier: AGPL-3.0-or-later
 from __future__ import annotations
 
+import pytest
 from sqlalchemy import text
 
 from core.auth.passwords import SCRYPT_SCHEME, hash_password
 from core.auth.permissions import OWNER_ROLE_KEY
-from core.auth.store import get_auth_state, normalize_username
+
+pytestmark = pytest.mark.integration
 
 
 AUTH_TABLES = {
@@ -37,6 +40,9 @@ def test_auth_tables_materialize_without_default_users(bus_client):
 
 
 def test_auth_state_reports_unclaimed_before_users(bus_client):
+    # bus_client reloads the ORM models and store after test collection.
+    from core.auth.store import get_auth_state
+
     engine_module = bus_client["engine"]
     _run_startup_schema(bus_client)
 
@@ -49,6 +55,8 @@ def test_auth_state_reports_unclaimed_before_users(bus_client):
 
 
 def test_auth_state_reports_claimed_and_owner_after_owner_insert(bus_client):
+    from core.auth.store import get_auth_state, normalize_username
+
     engine_module = bus_client["engine"]
     models = bus_client["models"]
     _run_startup_schema(bus_client)

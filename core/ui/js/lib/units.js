@@ -1,4 +1,5 @@
-/* SPDX-License-Identifier: AGPL-3.0-or-later */
+// Copyright (C) 2025-2026 True Good Craft
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // UI-only unit helpers. Server stores base units in metric (mm, mm2, mm3, mg, ea).
 // American mode lets users enter in imperial, but we convert to metric before POST.
 

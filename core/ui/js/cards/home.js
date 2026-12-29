@@ -1,4 +1,5 @@
-/* SPDX-License-Identifier: AGPL-3.0-or-later */
+// Copyright (C) 2025-2026 True Good Craft
+// SPDX-License-Identifier: AGPL-3.0-or-later
 import { apiGetJson, rawFetch } from '../api.js';
 import { getAuthState } from '../auth.js';
 import { currentStartupUpdateResult } from '../update-check.js';
@@ -8,6 +9,7 @@ export { mountHome as default, mountHome };
 
 const VERSION_NOTICE_KEY = 'bus.home.versionNoticeState';
 const DISMISSED_NOTICE_KEY = 'bus.home.dismissedNotices';
+const GITHUB_REPO_URL = 'https://github.com/True-Good-Craft/TGC-BUS-Core';
 const DISCORD_URL = 'https://discord.gg/qp3rc5CxdM';
 
 const ACTIONS = {
@@ -420,7 +422,7 @@ function renderUpdateCard(data) {
       <section class="bus-home-side-card" data-role="home-update-card">
         <h3>Latest Update</h3>
         <p>${versionLine}</p>
-        <a href="/brand/CHANGELOG.md" target="_blank" rel="noopener noreferrer">Read full changelog</a>
+        <a href="${GITHUB_REPO_URL}/blob/main/CHANGELOG.md" target="_blank" rel="noopener noreferrer">Read full changelog</a>
       </section>`;
   }
   return `
@@ -437,7 +439,7 @@ function renderUpdateCard(data) {
       <p class="bus-home-side-label">Why it matters:</p>
       <p>This maintenance release strengthens security, release governance, and diagnostic clarity without expanding the data BUS Core sends.</p>
       <div class="bus-home-side-actions">
-        <a href="/brand/CHANGELOG.md" target="_blank" rel="noopener noreferrer">Read full changelog</a>
+        <a href="${GITHUB_REPO_URL}/blob/main/CHANGELOG.md" target="_blank" rel="noopener noreferrer">Read full changelog</a>
       </div>
     </section>`;
 }
@@ -474,14 +476,14 @@ function renderSystemPanel(data) {
         <div class="bus-home-link-groups">
           <div>
             <span>Help</span>
-            <a href="/brand/wiki/Getting-Started.md" target="_blank" rel="noopener noreferrer">How BUS Core Works</a>
-            <a href="/brand/docs/DATA_LIFECYCLE.md" target="_blank" rel="noopener noreferrer">Data Safety</a>
-            <a href="/brand/docs/ui_validation_matrix.md" target="_blank" rel="noopener noreferrer">Known Limits</a>
+            <a href="${GITHUB_REPO_URL}/wiki/Getting-Started" target="_blank" rel="noopener noreferrer">How BUS Core Works</a>
+            <a href="${GITHUB_REPO_URL}/blob/main/docs/DATA_LIFECYCLE.md" target="_blank" rel="noopener noreferrer">Data Safety</a>
+            <a href="${GITHUB_REPO_URL}/blob/main/docs/ui_validation_matrix.md" target="_blank" rel="noopener noreferrer">Known Limits</a>
           </div>
           <div>
             <span>Community</span>
-            <a href="/brand/README.md" target="_blank" rel="noopener noreferrer">Docs</a>
-            <a href="/brand/wiki/Bug-Reports.md" target="_blank" rel="noopener noreferrer">Bug Report</a>
+            <a href="${GITHUB_REPO_URL}#readme" target="_blank" rel="noopener noreferrer">Docs</a>
+            <a href="${GITHUB_REPO_URL}/wiki/Bug-Reports" target="_blank" rel="noopener noreferrer">Bug Report</a>
             <a href="${DISCORD_URL}" target="_blank" rel="noopener noreferrer">Discord</a>
             <a href="/license/LICENSE.md" target="_blank" rel="noopener noreferrer">License</a>
           </div>

@@ -1,5 +1,9 @@
+# Copyright (C) 2025-2026 True Good Craft
+# SPDX-License-Identifier: AGPL-3.0-or-later
+
 from __future__ import annotations
 
+import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 
@@ -17,12 +21,14 @@ from core.auth.permissions import (
 from core.auth.sessions import hash_session_token
 from core.auth.store import normalize_username
 
+pytestmark = pytest.mark.api
+
 
 OWNER_PASSWORD = "correct horse battery staple"
 
 
 def _anonymous_client(bus_client) -> TestClient:
-    return TestClient(bus_client["api_http"].APP)
+    return TestClient(bus_client["api_http"].APP, base_url="http://127.0.0.1:8765")
 
 
 def _setup_owner(client: TestClient) -> int:

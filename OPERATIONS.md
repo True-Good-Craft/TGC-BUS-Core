@@ -86,11 +86,11 @@ Current implementation allowlist, with authority status made explicit:
 | Installation/release | `installation_first_launch`, `version_first_seen`, `update_check_startup`, `update_check_manual`, `update_staged`, `update_failure` |
 | SOT-authorized workflow milestones | `first_stock_recorded`, `first_contact_created`, `first_recipe_created`, `first_manufacturing_run_completed`, `first_job_completed`, `first_invoice_issued`, `first_finance_entry_recorded`, `first_backup_exported` |
 | Reliability | `startup_failure`, `backup_failure`, `restore_failure`, `unhandled_application_error`, `migration_failure` |
-| Implemented outside the current SOT-authorized signal set | `restore_attempted`, `restore_completed`, `import_completed`, `import_failed` |
+| Authorized repeatable restore/import events | `restore_attempted`, `restore_completed`, `import_completed`, `import_failed` |
 
 `installation_first_launch`, version-keyed `version_first_seen`, and event names beginning with `first_` are locally deduplicated milestones. Their milestone keys are committed only after exact acknowledgement. Other allowlisted events are not milestone-deduplicated.
 
-The four repeatable restore/import outcomes are a blocking code/SOT/privacy-document conflict, not an approved expansion. They can appear in live local or Lighthouse evidence because current code emits them, but this runbook does not authorize them. An owner must separately choose either code conformance removal or a behavior/SOT/changelog/privacy/test bundle.
+A successful restore can emit both completion events. These event counts cannot be treated as counts of distinct operations.
 
 The streams can legitimately diverge. Never add them together or substitute one for the other.
 
@@ -100,7 +100,7 @@ The streams can legitimately diverge. Never add them together or substitute one 
 | --- | --- | --- |
 | `GET /health` | Public | Process reachability and public version only |
 | `GET /app/telemetry/status` | Mode-appropriate session + `settings.read` | Local delivery snapshot; does not flush or contact Lighthouse |
-| `POST /app/telemetry/preference` | Mode-appropriate session + `settings.read`; intentionally outside business write gate | Persists disclosure/preference; enable attempts to emit eligible startup milestones; disable blocks new emits/new flush starts and best-effort overwrites queue/dead-letter files with empty arrays, but does not cancel an already in-flight sender request |
+| `POST /app/telemetry/preference` | Mode-appropriate session + `settings.manage`; intentionally outside business write gate | Persists disclosure/preference; enable attempts to emit eligible startup milestones; disable blocks new emits/new flush starts and best-effort overwrites queue/dead-letter files with empty arrays, but does not cancel an already in-flight sender request |
 | `POST /app/config` | Mode-appropriate session + `settings.manage` + write gate | Persists config. A telemetry section can attempt eligible startup milestone emission or perform the same best-effort opt-out clearing as the preference route. |
 | `GET /app/config` | Mode-appropriate session + `settings.read` | Runtime config snapshot |
 | `GET /app/update/check?source=startup|manual` | Exact public GET exception; no route-local permission | Performs or skips an update check according to source policy; a performed check changes local/remote evidence |
@@ -120,7 +120,7 @@ Manual update checks always run. Startup checks alone honor `updates.enabled`, `
 | Call `/app/config` on an already-running authorized instance | Loopback | Request-log append; claimed session may update `last_seen_at` | Read-mostly config snapshot |
 | Call `/transparency.report` | Loopback | Request-log append; possible claimed-session touch | Not telemetry authority; current report hardcodes telemetry off |
 | Call `GET /app/update/check` | Outbound manifest request | Request log; possible telemetry enqueue/delivery and Lighthouse count/rate/error evidence; while the reported flag remains false, each performed call also retries the best-effort config write | Active probe; forbidden for passive diagnosis |
-| Load/start/import BUS Core | May contact Lighthouse/other configured services | Locking, initialization/migrations, indexing, logs, startup events, queue flush, other startup state | Mutating; never use to obtain a passive snapshot |
+| Load/start/import BUS Core | May contact Lighthouse/other configured services | Locking, initialization/migrations, logs, startup events, queue flush, other startup state | Mutating; never use to obtain a passive snapshot |
 | Save telemetry preference or write telemetry fields through `/app/config` | Possible product-event delivery when enabling; an already in-flight request is not cancelled when disabling | Config write; enable attempts eligible startup milestone emission; disable blocks new emits/new flush starts and best-effort overwrites queue/dead-letter files with `[]` | Mutating control action |
 | Invoke telemetry flush | Lighthouse POST | Queue/state/dead-letter updates | Active delivery action |
 | Stage an update | Manifest/artifact requests | Downloads, extracted files, update state, logs, telemetry | Full mutation |
@@ -204,18 +204,18 @@ Do not use these as telemetry truth:
 
 - Home currently hardcodes `Telemetry: Off`.
 - `/transparency.report` currently hardcodes `"telemetry": "off"`.
-- The first-run disclosure catches preference-save failures, dismisses itself without an error, and can therefore reappear on the next load because consent was not persisted. A click/dismissal is not proof that the preference saved.
+- The first-run disclosure reports failed saves to authorized users. Dismissal alone is not proof of consent. Settings saves the sharing choice independently of other configuration.
 - The startup trust banner reflects consent/config state, not queue or receiver health.
 - `/health` proves only a responding process and public version.
 - An empty queue can mean acknowledged, rejected, exhausted, cleared, overflowed, unreadable, or never queued.
 - A successful update check does not prove a counted update-route request or a product-event acknowledgement.
 - `first_check=true` is not proof of a unique installation or a first check for the current version.
 - Missing Lighthouse/Agent Smith evidence is not proof of opt-out or inactivity.
-- Repeatable restore/import events can appear because of the known code/SOT conflict; their presence is implementation evidence, not proof that the signal set was approved.
+- Repeatable restore/import events are permitted after effective consent. Emission does not establish delivery.
 
-The Home/transparency displays and silent first-run preference-save failure are known implementation drift. Correcting them is a separate code/SOT/changelog/version/test bundle.
+The Home/transparency displays are known implementation drift. Correcting them is a separate code/SOT/changelog/version/test bundle.
 
-The packaged `license/PRIVACY.md` and its truth test still describe opt-out queue clearing categorically, while implementation is best-effort, also targets retained dead letters, retains cumulative state, and cannot cancel an in-flight request. That public/package contract is outside this approved local-doc set and requires a separate owner-approved privacy/test bundle. Existing wiki/release-note projections also pin Lighthouse 1.27.0 as if it were the current Worker rather than the verified schema-1.0 baseline; synchronize them separately because main-branch wiki edits can publish externally. The generated `TGC-COMPLIANCE.md` snapshot predates `AGENTS.md`/`OPERATIONS.md`; its estate-owned source must be updated and re-projected from `tgc-ops` under separate approval.
+The packaged notice describes best-effort clearing. An active batch may continue if pending entries remain. Existing wiki/release-note projections also pin Lighthouse 1.27.0 as if it were the current Worker rather than the verified schema-1.0 baseline; synchronize them separately because main-branch wiki edits can publish externally. The generated `TGC-COMPLIANCE.md` snapshot predates `AGENTS.md`/`OPERATIONS.md`; its estate-owned source must be updated and re-projected from `tgc-ops` under separate approval.
 
 ## 11. Morning alert procedure
 

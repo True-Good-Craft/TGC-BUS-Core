@@ -1,3 +1,6 @@
+# Copyright (C) 2025-2026 True Good Craft
+# SPDX-License-Identifier: AGPL-3.0-or-later
+
 from __future__ import annotations
 
 import io
@@ -7,6 +10,8 @@ import subprocess
 import pytest
 
 from core.runtime import sandbox, sandbox_runner
+
+pytestmark = pytest.mark.unit
 
 
 class _FakePlugin:

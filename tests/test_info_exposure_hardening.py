@@ -1,3 +1,6 @@
+# Copyright (C) 2025-2026 True Good Craft
+# SPDX-License-Identifier: AGPL-3.0-or-later
+
 from pathlib import Path
 import re
 
@@ -6,6 +9,7 @@ import pytest
 from core.plans.model import Action, ActionKind, Plan, PlanStatus
 
 
+@pytest.mark.api
 def test_plan_commit_summary_response_removes_raw_exception_text(bus_client, monkeypatch):
     client = bus_client["client"]
     api_http = bus_client["api_http"]
@@ -44,6 +48,7 @@ def test_plan_commit_summary_response_removes_raw_exception_text(bus_client, mon
     assert saved["plan"].stats["last_commit"] == response.json()
 
 
+@pytest.mark.api
 def test_plan_export_sanitizes_stored_last_commit_error(bus_client, monkeypatch):
     client = bus_client["client"]
     api_http = bus_client["api_http"]
@@ -75,13 +80,12 @@ def test_plan_export_sanitizes_stored_last_commit_error(bus_client, monkeypatch)
     assert "private" not in response.text
 
 
+@pytest.mark.api
 def test_restore_commit_response_suppresses_dev_debug_info(bus_client, monkeypatch):
     client = bus_client["client"]
     api_http = bus_client["api_http"]
 
     monkeypatch.setattr(api_http, "_import_commit", lambda *args, **kwargs: {"ok": False, "error": "commit_failed", "info": r"RuntimeError:C:\secret\app.db"})
-    monkeypatch.setattr(api_http, "stop_indexer", lambda timeout=10.0: None)
-    monkeypatch.setattr(api_http, "start_indexer", lambda: None)
 
     response = client.post("/app/db/import/commit", json={"path": "backup.db.gcm", "password": "pw"})
 
@@ -93,6 +97,7 @@ def test_restore_commit_response_suppresses_dev_debug_info(bus_client, monkeypat
     assert "RuntimeError" not in response.text
 
 
+@pytest.mark.api
 def test_import_preview_success_response_suppresses_debug_fields(bus_client, monkeypatch):
     client = bus_client["client"]
     api_http = bus_client["api_http"]
@@ -124,6 +129,7 @@ def test_import_preview_success_response_suppresses_debug_fields(bus_client, mon
     assert ".ssh" not in response.text
 
 
+@pytest.mark.api
 def test_import_commit_success_response_suppresses_debug_fields(bus_client, monkeypatch):
     client = bus_client["client"]
     api_http = bus_client["api_http"]
@@ -139,8 +145,6 @@ def test_import_commit_success_response_suppresses_debug_fields(bus_client, monk
             "path": "/home/user/.ssh/id_rsa",
         },
     )
-    monkeypatch.setattr(api_http, "stop_indexer", lambda timeout=10.0: None)
-    monkeypatch.setattr(api_http, "start_indexer", lambda: None)
 
     response = client.post("/app/db/import/commit", json={"path": "backup.db.gcm", "password": "pw"})
 
@@ -151,6 +155,7 @@ def test_import_commit_success_response_suppresses_debug_fields(bus_client, monk
     assert ".ssh" not in response.text
 
 
+@pytest.mark.api
 def test_exec_transform_sanitizes_proposal_and_policy_details(bus_client, monkeypatch):
     client = bus_client["client"]
     api_http = bus_client["api_http"]
@@ -196,6 +201,7 @@ def test_exec_transform_sanitizes_proposal_and_policy_details(bus_client, monkey
     assert ".ssh" not in response.text
 
 
+@pytest.mark.unit
 def test_ci_workflow_declares_read_only_permissions() -> None:
     workflow = Path(".github/workflows/ci.yml").read_text(encoding="utf-8")
 
@@ -203,6 +209,7 @@ def test_ci_workflow_declares_read_only_permissions() -> None:
     assert "write-all" not in workflow
 
 
+@pytest.mark.api
 @pytest.mark.parametrize("bus_client", ["0"], indirect=True)
 def test_dev_journal_info_hidden_when_dev_mode_off(bus_client):
     response = bus_client["client"].get("/dev/journal/info")
@@ -210,6 +217,7 @@ def test_dev_journal_info_hidden_when_dev_mode_off(bus_client):
     assert response.status_code == 404
 
 
+@pytest.mark.api
 @pytest.mark.parametrize("bus_client", ["1"], indirect=True)
 def test_dev_journal_info_returns_controlled_read_error_in_dev_mode(bus_client, monkeypatch, tmp_path: Path):
     client = bus_client["client"]

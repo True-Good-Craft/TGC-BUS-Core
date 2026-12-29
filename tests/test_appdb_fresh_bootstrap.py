@@ -1,9 +1,12 @@
+# Copyright (C) 2025-2026 True Good Craft
 # SPDX-License-Identifier: AGPL-3.0-or-later
 from __future__ import annotations
 
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 import pytest
+
+pytestmark = pytest.mark.integration
 
 
 def test_fresh_database_bootstrap_creates_invoice_sequence(bus_client):

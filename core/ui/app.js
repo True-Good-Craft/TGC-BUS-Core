@@ -343,6 +343,32 @@ function openClaimScreen() {
   });
 }
 
+function promptOwnerPassword() {
+  return new Promise((resolve) => {
+    const dialog = document.createElement('dialog');
+    dialog.setAttribute('aria-label', 'Confirm owner password');
+    dialog.style.maxWidth = '480px';
+    dialog.style.padding = '1.5rem';
+    dialog.innerHTML = `
+      <form method="dialog">
+        <p>The real-shop database has an owner account. Enter the owner password to confirm resetting it.</p>
+        <p>An unencrypted copy of the current database is saved in its <code>backups</code> folder first.</p>
+        <label>Owner password <input name="owner_password" type="password" autocomplete="current-password" required></label>
+        <div style="display:flex;gap:.75rem;justify-content:flex-end;margin-top:1rem">
+          <button type="submit" class="btn btn-primary" value="confirm">Reset database</button>
+          <button type="submit" class="btn btn-secondary" value="cancel" formnovalidate>Cancel</button>
+        </div>
+      </form>`;
+    dialog.addEventListener('close', () => {
+      const password = dialog.querySelector('input').value;
+      dialog.remove();
+      resolve(dialog.returnValue === 'confirm' ? password : '');
+    }, { once: true });
+    document.body.appendChild(dialog);
+    dialog.showModal();
+  });
+}
+
 async function handleStartFreshShop(button) {
   const trigger = button instanceof HTMLButtonElement ? button : null;
   const originalText = trigger?.textContent || 'Start Fresh Shop';
@@ -356,9 +382,19 @@ async function handleStartFreshShop(button) {
     trigger.textContent = 'Preparing...';
   }
 
+  let passwordSubmitted = false;
   try {
     await ensureToken();
-    const response = await apiPost('/app/system/start-fresh', {});
+    let response;
+    try {
+      response = await apiPost('/app/system/start-fresh', {});
+    } catch (err) {
+      if (err?.status !== 409) throw err;
+      const ownerPassword = await promptOwnerPassword();
+      if (!ownerPassword) return;
+      passwordSubmitted = true;
+      response = await apiPost('/app/system/start-fresh', { owner_password: ownerPassword });
+    }
     if (!response || response.ok !== true) {
       throw new Error('start_fresh_failed');
     }
@@ -368,7 +404,11 @@ async function handleStartFreshShop(button) {
     window.location.reload();
   } catch (err) {
     console.error('start fresh failed', err);
-    alert('Unable to start a fresh production database. Please try again.');
+    alert(
+      passwordSubmitted && err?.status === 409
+        ? 'That owner password was not accepted. Nothing was reset.'
+        : 'Unable to start a fresh production database. Please try again.'
+    );
   } finally {
     if (trigger) {
       trigger.disabled = false;
