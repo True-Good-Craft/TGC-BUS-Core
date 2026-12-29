@@ -133,20 +133,49 @@ function isStrictPositiveDecimal(value) {
   return Number.isFinite(n) && n > 0;
 }
 
-function formatRecipeError(e) {
+const RECIPE_ERROR_MESSAGES = {
+  'quantity_decimal must be > 0': 'Quantity must be greater than zero and large enough to store in the selected unit.',
+  'quantity_decimal is required when uom is supplied': 'Enter a quantity when a unit is selected.',
+  invalid_quantity: 'Enter a valid numeric quantity.',
+  invalid_uom: 'Selected unit is not valid for the chosen item.',
+  legacy_quantity_keys_forbidden: 'Quantity format is not supported. Reload the page and try again.',
+  'output item not found': 'Selected output product could not be found.',
+  'recipe not found': 'Recipe could not be found. Refresh the list and try again.',
+  'Not Found': 'Recipe could not be found. Refresh the list and try again.',
+};
+
+function formatRecipeError(e, fallback = 'Unable to save recipe. Please try again.') {
   const data = e?.data ?? e?.payload ?? {};
-  const detail = data?.detail;
-  if (Array.isArray(detail)) {
-    return detail.map((d) => d?.msg || d?.message || JSON.stringify(d)).join(' | ');
+  const detail = data?.detail ?? e?.detail;
+  const rawCode = (detail && typeof detail === 'object' ? detail.error : null) || data?.error || e?.error;
+  const code = typeof rawCode === 'string' ? rawCode.trim() : '';
+  const detailMessage = typeof detail === 'string'
+    ? detail.trim()
+    : (detail && typeof detail === 'object' && typeof detail.message === 'string' ? detail.message.trim() : '');
+
+  if (e?.status === 401 || code === 'auth_required' || code === 'login_required' || code === 'unauthorized') {
+    return 'Sign in again to manage recipes.';
   }
-  if (detail && typeof detail === 'object') {
-    if (detail.error && detail.keys) return `${detail.error}: ${detail.keys.join(', ')}`;
-    if (detail.error) return String(detail.error);
-    if (detail.message) return String(detail.message);
-    return JSON.stringify(detail);
+  if (e?.status === 403) {
+    if (code === 'writes_disabled') return 'Writes are disabled. Turn writes back on to save recipe changes.';
+    return 'Your account does not have permission for that recipe action.';
   }
-  if (typeof detail === 'string') return detail;
-  return e?.message || 'Save failed';
+  if (e?.status >= 500 || code === 'internal_error') {
+    return fallback;
+  }
+  if (detailMessage) {
+    if (RECIPE_ERROR_MESSAGES[detailMessage]) return RECIPE_ERROR_MESSAGES[detailMessage];
+    if (detailMessage.startsWith('item_not_found:')) {
+      return 'One of the selected materials or components could not be found.';
+    }
+  }
+  if (code && code !== 'bad_request' && RECIPE_ERROR_MESSAGES[code]) {
+    return RECIPE_ERROR_MESSAGES[code];
+  }
+  if (code === 'validation_error' || Array.isArray(detail)) {
+    return 'Check the recipe fields and enter valid values before saving.';
+  }
+  return fallback;
 }
 
 function newRecipeDraft() {
@@ -660,7 +689,7 @@ function renderEditor(editor, leftPanel, savedMessage = '') {
       renderEmpty(editor);
       setStatus(status, 'Deleted', 'success');
     } catch (e) {
-      setStatus(status, (e?.detail?.message || e?.detail || e?.message || 'Delete failed'), 'error');
+      setStatus(status, formatRecipeError(e, 'Unable to delete recipe. Please try again.'), 'error');
     } finally {
       deleteBtn.disabled = false;
       deleteBtn.textContent = resetLabel;

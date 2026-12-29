@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+### Foxtrot F05 validation error feedback (1.4.4.70)
+- Recipe and invoice saves now show actionable validation messages instead of generic `bad_request` / `bad request` when the API rejects a submission in normal runtime mode.
+- Both screens now unwrap the normalized error envelope (`detail.message`) and map backend validation codes to clear guidance while keeping entered form data intact for correction, and fall back to a safe generic message on unexpected or unavailable responses.
+- Backend API validation rules, error envelopes, persistence semantics, invoice math, stored data and the schema are unchanged. Public version 1.4.4 is unchanged. Internal revision advanced from `1.4.4.69` to `1.4.4.70`.
+
 ### Foxtrot F04 recipe update semantics (1.4.4.69)
 - **API compatibility change:** `PUT /app/recipes/{rid}` without `items` (or with `null`) now keeps the components. It had deleted them all, including on a rename or archive. To remove every component, send `"items": []`. A supplied list still replaces them.
 - `PUT` now refuses `uom` without `quantity_decimal` (2 kg had become 2 g) and an output of zero or less, including a tiny value such as `0.0004` ea that stores as zero. An unreadable quantity or a unit of the wrong dimension is now `400` instead of `500`. A refused request changes nothing.

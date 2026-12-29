@@ -220,7 +220,7 @@ These follow `VERSION` and are not a second authority:
 * The UI MUST NOT store base unit integers client-side.
 * All multipliers live exclusively in backend conversion logic.
 * UI action flows (inventory stock-out, refund, purchase, manufacturing) MUST NOT guess or default missing UoM values to `ea`; missing UoM fails closed (`UoM missing; cannot proceed.`), and purchase `unit_cost_cents` is included only when finite.
-* The invoice line editor MUST offer every metric unit named by the shared list in `core/ui/js/lib/units.js`, plus the invoice-only `hr`, `day` and `lb`, so that editing a job-derived line keeps its unit.
+* The invoice line editor MUST offer every metric unit named by the shared list in `core/ui/js/lib/units.js`, plus the invoice-only `hr`, `day` and `lb`, so that editing a job-derived line keeps its unit. Rejected invoice and invoice-line saves MUST unwrap normalized API error envelopes (`detail.message`) into actionable feedback and fall back safely on unexpected failures while keeping form inputs intact.
 * **Known limit (current implementation):** the job API also accepts `mc` for counted quantities, which the shared list does not name. An invoice line in `mc`, or in any other unit outside the editor's list, opens with no unit: with a quantity, it cannot be saved until a unit is chosen; without one, saving it clears the unit. The invoice line API requires a unit with a quantity but does not check the unit's spelling.
 
 ---
@@ -312,7 +312,7 @@ These follow `VERSION` and are not a second authority:
 ### Definitions
 
 * **Recipes:** Definitions for production (Canonical term: "Recipes," not "Blueprints").
-* **Recipe editor (`core/ui/js/cards/recipes.js`):** A saved recipe, whether opened from the list or by `#/recipes/{id}`, MUST be loaded from `GET /app/recipes/{rid}` before the editor shows it. No saveable form exists while that load is pending or after it fails, and a late response MUST NOT replace what the user has since selected. An untouched name or note is not rewritten on save. An emptied note is sent as `""`, which clears it. Archived items that the recipe already uses are shown and are not offered elsewhere.
+* **Recipe editor (`core/ui/js/cards/recipes.js`):** A saved recipe, whether opened from the list or by `#/recipes/{id}`, MUST be loaded from `GET /app/recipes/{rid}` before the editor shows it. No saveable form exists while that load is pending or after it fails, and a late response MUST NOT replace what the user has since selected. An untouched name or note is not rewritten on save. An emptied note is sent as `""`, which clears it. Archived items that the recipe already uses are shown and are not offered elsewhere. Rejected saves MUST unwrap normalized API error envelopes (`detail.message`) into actionable feedback and fall back safely on unexpected failures while keeping form inputs intact.
 * **Recipe updates:** `PUT /app/recipes/{rid}` keeps the stored value of every omitted or `null` field. `items` omitted or `null` leaves the components untouched, `[]` removes them all and a list replaces them. `uom` without `quantity_decimal` is refused, and a supplied output quantity MUST convert to more than zero base units. A refused request MUST change nothing.
 * **Known limit (current implementation):** changing `output_item_id` to an item of another dimension without `quantity_decimal` keeps the stored base number, which then means a different amount.
 
