@@ -22,6 +22,9 @@ let _items = [];
 let _recipes = [];
 let _activeId = null;
 let _draft = null;
+// A response is applied only if the screen (_mountSeq) or editor (_viewSeq) has not moved on since its request.
+let _mountSeq = 0;
+let _viewSeq = 0;
 
 const UOMS_BY_DIMENSION = {
   length: ['mm', 'cm', 'm'],
@@ -32,7 +35,14 @@ const UOMS_BY_DIMENSION = {
 };
 
 function findItem(itemId) {
-  return _items.find((i) => String(i.id) === String(itemId));
+  const matches = (i) => String(i.id) === String(itemId);
+  return _items.find(matches) || _draft?.unlisted?.find(matches);
+}
+
+// Archived items are absent from the item list: offer one only where it is already selected.
+function itemChoices(selectedId) {
+  if (selectedId == null || _items.some((i) => String(i.id) === String(selectedId))) return [..._items];
+  return [..._items, findItem(selectedId) || { id: selectedId, type: 'unavailable' }];
 }
 
 function itemKindLabel(item) {
@@ -61,10 +71,15 @@ function decimalString(v) {
   return s.startsWith('.') ? `0${s}` : s;
 }
 
-function scaleDecimalString(value, factor) {
-  const n = Number(String(value ?? '').trim());
-  if (!Number.isFinite(n)) return decimalString(value);
-  return decimalString(String(n * factor));
+// Exact division by 1000 on the digits; floating point would show 9 mc as 0.009000000000000001 ea.
+function thousandthsToUnits(value) {
+  const match = /^(-?)(\d*)(?:\.(\d*))?$/.exec(String(value ?? '').trim());
+  if (!match) return decimalString(value);
+  const [, sign, whole, fraction = ''] = match;
+  const digits = whole.padStart(4, '0');
+  const units = digits.slice(0, -3).replace(/^0+(?=\d)/, '');
+  const thousandths = `${digits.slice(-3)}${fraction}`.replace(/0+$/, '');
+  return `${sign}${units}${thousandths ? `.${thousandths}` : ''}`;
 }
 
 function toUiCountUom(uom) {
@@ -73,7 +88,7 @@ function toUiCountUom(uom) {
 
 function toUiCountQuantity(quantityDecimal, uom) {
   return String(uom || '').trim().toLowerCase() === 'mc'
-    ? scaleDecimalString(quantityDecimal, 1 / 1000)
+    ? thousandthsToUnits(quantityDecimal)
     : String(quantityDecimal ?? '');
 }
 
@@ -118,20 +133,49 @@ function isStrictPositiveDecimal(value) {
   return Number.isFinite(n) && n > 0;
 }
 
-function formatRecipeError(e) {
+const RECIPE_ERROR_MESSAGES = {
+  'quantity_decimal must be > 0': 'Quantity must be greater than zero and large enough to store in the selected unit.',
+  'quantity_decimal is required when uom is supplied': 'Enter a quantity when a unit is selected.',
+  invalid_quantity: 'Enter a valid numeric quantity.',
+  invalid_uom: 'Selected unit is not valid for the chosen item.',
+  legacy_quantity_keys_forbidden: 'Quantity format is not supported. Reload the page and try again.',
+  'output item not found': 'Selected output product could not be found.',
+  'recipe not found': 'Recipe could not be found. Refresh the list and try again.',
+  'Not Found': 'Recipe could not be found. Refresh the list and try again.',
+};
+
+function formatRecipeError(e, fallback = 'Unable to save recipe. Please try again.') {
   const data = e?.data ?? e?.payload ?? {};
-  const detail = data?.detail;
-  if (Array.isArray(detail)) {
-    return detail.map((d) => d?.msg || d?.message || JSON.stringify(d)).join(' | ');
+  const detail = data?.detail ?? e?.detail;
+  const rawCode = (detail && typeof detail === 'object' ? detail.error : null) || data?.error || e?.error;
+  const code = typeof rawCode === 'string' ? rawCode.trim() : '';
+  const detailMessage = typeof detail === 'string'
+    ? detail.trim()
+    : (detail && typeof detail === 'object' && typeof detail.message === 'string' ? detail.message.trim() : '');
+
+  if (e?.status === 401 || code === 'auth_required' || code === 'login_required' || code === 'unauthorized') {
+    return 'Sign in again to manage recipes.';
   }
-  if (detail && typeof detail === 'object') {
-    if (detail.error && detail.keys) return `${detail.error}: ${detail.keys.join(', ')}`;
-    if (detail.error) return String(detail.error);
-    if (detail.message) return String(detail.message);
-    return JSON.stringify(detail);
+  if (e?.status === 403) {
+    if (code === 'writes_disabled') return 'Writes are disabled. Turn writes back on to save recipe changes.';
+    return 'Your account does not have permission for that recipe action.';
   }
-  if (typeof detail === 'string') return detail;
-  return e?.message || 'Save failed';
+  if (e?.status >= 500 || code === 'internal_error') {
+    return fallback;
+  }
+  if (detailMessage) {
+    if (RECIPE_ERROR_MESSAGES[detailMessage]) return RECIPE_ERROR_MESSAGES[detailMessage];
+    if (detailMessage.startsWith('item_not_found:')) {
+      return 'One of the selected materials or components could not be found.';
+    }
+  }
+  if (code && code !== 'bad_request' && RECIPE_ERROR_MESSAGES[code]) {
+    return RECIPE_ERROR_MESSAGES[code];
+  }
+  if (code === 'validation_error' || Array.isArray(detail)) {
+    return 'Check the recipe fields and enter valid values before saving.';
+  }
+  return fallback;
 }
 
 function newRecipeDraft() {
@@ -168,6 +212,9 @@ function normalizeRecipe(data) {
     uom: outputUomUi || '',
     archived: data.archived === true || data.is_archived === true,
     notes: data.notes || '',
+    // What was loaded, so that an untouched name or note is not rewritten on save.
+    loadedName: data.name || '',
+    loadedNotes: data.notes || '',
     items: (data.items || []).map((it, idx) => ({
       item_id: it.item_id ?? null,
       quantity_decimal: it.quantity_decimal != null ? toUiCountQuantity(String(it.quantity_decimal), it.uom || it.item?.uom) : '',
@@ -179,45 +226,83 @@ function normalizeRecipe(data) {
 }
 
 async function refreshData() {
-  _items = await apiGet('/app/items');
-  _recipes = await RecipesAPI.list();
+  const mount = _mountSeq;
+  const items = await apiGet('/app/items');
+  const recipes = await RecipesAPI.list();
+  if (mount !== _mountSeq) return;
+  _items = items;
+  _recipes = recipes;
   window.__recipes = _recipes;
 }
 
-function handleRecipesDeepLink(listPanel, editorPanel) {
+// Turns a recipe detail response into a draft, fetching any archived item it refers to.
+async function draftFromDetail(data, known = []) {
+  const draft = normalizeRecipe(data);
+  const used = [draft.output_item_id, ...draft.items.map((it) => it.item_id)].filter((id) => id != null).map(String);
+  const listed = new Set(_items.map((i) => String(i.id)));
+  const unlisted = used.filter((id) => !listed.has(id));
+  let others = known;
+  if (unlisted.some((id) => !others.some((i) => String(i.id) === id))) {
+    others = await apiGet('/app/items?include_archived=true');
+  }
+  draft.unlisted = others.filter((i) => unlisted.includes(String(i.id)));
+  return draft;
+}
+
+// The only way a saved recipe reaches the editor: no form exists until the whole detail has arrived.
+async function openRecipe(id, listPanel, editorPanel) {
+  const view = ++_viewSeq;
+  _activeId = id;
+  _draft = null;
+  renderMessage(editorPanel, 'Loading recipe…');
+  let draft;
+  try {
+    draft = await draftFromDetail(await RecipesAPI.get(id));
+  } catch {
+    if (view === _viewSeq) renderMessage(editorPanel, 'Failed to load recipe. Select it again to retry.');
+    return;
+  }
+  if (view !== _viewSeq) return;
+  _draft = draft;
+  renderEditor(editorPanel, listPanel);
+}
+
+async function handleRecipesDeepLink(listPanel, editorPanel) {
   const r = window.BUS_ROUTE;
   if (!r || r.base !== '#/recipes' || !r.id) return;
   const id = String(r.id);
+  window.BUS_ROUTE = { ...r, id: null };
 
-  const list = window.__recipes || _recipes || [];
-  const it = (list || []).find((x) => String(x?.id) === id);
-
-  if (it) {
-    _activeId = it.id;
-    _draft = normalizeRecipe(it);
-    renderList(listPanel, editorPanel);
-    renderEditor(editorPanel, listPanel);
-  } else {
+  const it = _recipes.find((x) => String(x?.id) === id);
+  if (!it) {
     alert(`Recipe not found: ${id}`);
     window.location.hash = '#/recipes';
+    return;
   }
 
-  window.BUS_ROUTE = { ...r, id: null };
+  _activeId = it.id;
+  renderList(listPanel, editorPanel);
+  await openRecipe(it.id, listPanel, editorPanel);
 }
 
 export async function mountRecipes() {
+  const mount = ++_mountSeq;
+  _viewSeq += 1;
   await ensureToken();
   const container = document.querySelector('[data-tab-panel="recipes"]');
-  if (!container) return;
+  if (!container || mount !== _mountSeq) return;
   container.innerHTML = '';
   container.classList.add('recipes-shell');
+  _activeId = null;
+  _draft = null;
 
   try {
     await refreshData();
   } catch {
-    container.textContent = 'Failed to load recipes.';
+    if (mount === _mountSeq) container.textContent = 'Failed to load recipes.';
     return;
   }
+  if (mount !== _mountSeq) return;
 
   const grid = el('div', { class: 'recipes-grid' });
   const listPanel = el('div', { class: 'card recipes-list-panel' });
@@ -228,10 +313,12 @@ export async function mountRecipes() {
 
   renderList(listPanel, editorPanel);
   renderEmpty(editorPanel);
-  handleRecipesDeepLink(listPanel, editorPanel);
+  await handleRecipesDeepLink(listPanel, editorPanel);
 }
 
 export function unmountRecipes() {
+  _mountSeq += 1;
+  _viewSeq += 1;
   _items = [];
   _recipes = [];
   _activeId = null;
@@ -248,6 +335,7 @@ function renderList(container, editor) {
     el('button', { class: 'btn primary small recipes-new-btn', text: '+ New' }),
   ]);
   header.lastChild.onclick = () => {
+    _viewSeq += 1;
     _activeId = null;
     _draft = newRecipeDraft();
     renderEditor(editor, container);
@@ -277,16 +365,12 @@ function renderList(container, editor) {
           el('span', { class: 'recipe-row-arrow', text: '→' }),
         ]);
         if (r.id === _activeId) row.classList.add('active');
-        const openRecipe = async () => {
-          _activeId = r.id;
-          _draft = normalizeRecipe(await RecipesAPI.get(r.id));
-          renderEditor(editor, container);
-        };
-        row.onclick = openRecipe;
+        const openRow = () => openRecipe(r.id, container, editor);
+        row.onclick = openRow;
         row.addEventListener('keydown', (event) => {
           if (!['Enter', ' '].includes(event.key)) return;
           event.preventDefault();
-          void openRecipe();
+          void openRow();
         });
         list.append(row);
       });
@@ -297,9 +381,13 @@ function renderList(container, editor) {
   container.append(header, search, list);
 }
 
-function renderEmpty(editor) {
+function renderMessage(editor, text) {
   editor.innerHTML = '';
-  editor.append(el('div', { class: 'recipes-empty', text: 'Select a recipe to edit.' }));
+  editor.append(el('div', { class: 'recipes-empty', text }));
+}
+
+function renderEmpty(editor) {
+  renderMessage(editor, 'Select a recipe to edit.');
 }
 
 function setStatus(statusEl, text = '', tone = 'neutral') {
@@ -307,7 +395,7 @@ function setStatus(statusEl, text = '', tone = 'neutral') {
   statusEl.dataset.tone = tone;
 }
 
-function renderEditor(editor, leftPanel) {
+function renderEditor(editor, leftPanel, savedMessage = '') {
   editor.innerHTML = '';
   if (!_draft) {
     renderEmpty(editor);
@@ -315,6 +403,7 @@ function renderEditor(editor, leftPanel) {
   }
 
   const status = el('div', { class: 'recipes-status', 'data-tone': 'neutral' });
+  if (savedMessage) setStatus(status, savedMessage, 'success');
 
   const nameRow = el('div', { class: 'recipes-row' });
   const nameInput = el('input', {
@@ -332,7 +421,7 @@ function renderEditor(editor, leftPanel) {
     disabled: 'true',
     selected: _draft.output_item_id == null ? 'selected' : null,
   }, '-- Output product --'));
-  [..._items]
+  itemChoices(_draft.output_item_id)
     .sort((a, b) => recipeItemSortKey(a, true).localeCompare(recipeItemSortKey(b, true)))
     .forEach((i) => outSel.append(el('option', { value: String(i.id) }, itemOptionLabel(i))));
   if (_draft.output_item_id != null) outSel.value = String(_draft.output_item_id);
@@ -376,11 +465,9 @@ function renderEditor(editor, leftPanel) {
   archivedToggle.addEventListener('change', () => { _draft.archived = archivedToggle.checked; });
   flagsRow.append(archivedToggle, el('span', { class: 'recipes-flag-label', text: 'Archived' }));
 
-  const notes = el('textarea', {
-    class: 'recipes-textarea',
-    placeholder: 'Notes',
-    value: _draft.notes || '',
-  });
+  const notes = el('textarea', { class: 'recipes-textarea', placeholder: 'Notes' });
+  // A textarea takes its text from the property; a `value` attribute is ignored.
+  notes.value = _draft.notes || '';
   notes.addEventListener('input', () => { _draft.notes = notes.value; });
 
   const itemsBox = el('div', { class: 'recipes-items-box' });
@@ -413,7 +500,7 @@ function renderEditor(editor, leftPanel) {
         value: '',
         selected: ri.item_id == null ? 'selected' : null,
       }, '-- Select material/component --'));
-      [..._items]
+      itemChoices(ri.item_id)
         .sort((a, b) => recipeItemSortKey(a, false).localeCompare(recipeItemSortKey(b, false)))
         .forEach((i) => itemSel.append(el('option', {
           value: String(i.id),
@@ -454,7 +541,6 @@ function renderEditor(editor, leftPanel) {
       const delBtn = el('button', { class: 'btn small recipes-del-item-btn', text: '✕' });
       delBtn.onclick = () => {
         _draft.items.splice(idx, 1);
-        _draft.items = _draft.items.map((it, sidx) => ({ ...it, sort: sidx }));
         renderItemRows();
       };
 
@@ -470,7 +556,7 @@ function renderEditor(editor, leftPanel) {
   }
 
   itemsHeader.lastChild.onclick = () => {
-    _draft.items.push(blankRecipeItem(_draft.items.length));
+    _draft.items.push(blankRecipeItem(_draft.items.reduce((next, it) => Math.max(next, it.sort + 1), 0)));
     renderItemRows();
   };
 
@@ -494,6 +580,8 @@ function renderEditor(editor, leftPanel) {
     const outUom = String(_draft.uom || '').trim();
     const itemErrors = [];
 
+    const notes = _draft.notes || '';
+
     const cleanedItems = (_draft.items || [])
       .map((it, idx) => {
         const itemId = Number(it.item_id);
@@ -508,7 +596,7 @@ function renderEditor(editor, leftPanel) {
           quantity_decimal: qty,
           uom,
           optional: it.optional === true,
-          sort: idx,
+          sort: it.sort,
         };
       })
       .filter((it) => Number.isInteger(it.item_id) && it.item_id > 0 && Number(it.quantity_decimal) > 0 && it.uom);
@@ -523,13 +611,15 @@ function renderEditor(editor, leftPanel) {
     if (errors.length) throw new Error(errors.join(' '));
 
     const payload = {
-      name: nameVal,
+      name: _draft.name === _draft.loadedName ? _draft.name : nameVal,
       output_item_id: outItemId,
       quantity_decimal: outQty,
       archived: !!_draft.archived,
-      notes: (_draft.notes || '').trim() || null,
       items: cleanedItems,
     };
+    // On update an omitted note is kept and "" clears it.
+    if (!_draft.id) payload.notes = notes.trim() || null;
+    else if (notes !== _draft.loadedNotes) payload.notes = notes.trim();
     if (outUom) payload.uom = outUom;
     return payload;
   }
@@ -544,14 +634,30 @@ function renderEditor(editor, leftPanel) {
       return;
     }
 
+    // Fixed before the first await: by the time a reply arrives the user may be on another recipe.
+    const draft = _draft;
+    const mount = _mountSeq;
+    const view = _viewSeq;
     try {
       await ensureToken();
-      const saved = _draft.id ? await RecipesAPI.update(_draft.id, payload) : await RecipesAPI.create(payload);
-      _draft = normalizeRecipe(saved || (_draft.id ? await RecipesAPI.get(_draft.id) : saved));
-      _activeId = _draft.id;
+      const saved = draft.id ? await RecipesAPI.update(draft.id, payload) : await RecipesAPI.create(payload);
+      const detail = saved || await RecipesAPI.get(draft.id);
+      // What is now stored, even if the refresh below fails.
+      draft.id = detail.id;
+      draft.loadedName = detail.name || '';
+      draft.loadedNotes = detail.notes || '';
       await refreshData();
+      if (mount !== _mountSeq) return;
+      const next = view === _viewSeq ? await draftFromDetail(detail, draft.unlisted) : null;
+      if (view !== _viewSeq) {
+        renderList(leftPanel, editor);
+        return;
+      }
+      _draft = next;
+      _activeId = next.id;
       renderList(leftPanel, editor);
-      setStatus(status, 'Saved', 'success');
+      // Redraw, so that the fields on screen write to the draft that the next save reads.
+      renderEditor(editor, leftPanel, 'Saved');
     } catch (e) {
       setStatus(status, formatRecipeError(e), 'error');
     }
@@ -564,17 +670,26 @@ function renderEditor(editor, leftPanel) {
     deleteBtn.disabled = true;
     const resetLabel = deleteBtn.textContent;
     deleteBtn.textContent = 'Deleting...';
+    const { id } = _draft;
+    const mount = _mountSeq;
+    // A save still in flight must not bring the deleted recipe back.
+    const view = ++_viewSeq;
     try {
       await ensureToken();
-      await RecipesAPI.delete(_draft.id);
+      await RecipesAPI.delete(id);
       await refreshData();
+      if (mount !== _mountSeq) return;
+      if (view !== _viewSeq) {
+        renderList(leftPanel, editor);
+        return;
+      }
       _activeId = null;
       _draft = null;
       renderList(leftPanel, editor);
       renderEmpty(editor);
       setStatus(status, 'Deleted', 'success');
     } catch (e) {
-      setStatus(status, (e?.detail?.message || e?.detail || e?.message || 'Delete failed'), 'error');
+      setStatus(status, formatRecipeError(e, 'Unable to delete recipe. Please try again.'), 'error');
     } finally {
       deleteBtn.disabled = false;
       deleteBtn.textContent = resetLabel;

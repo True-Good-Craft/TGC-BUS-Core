@@ -1,6 +1,6 @@
 # TGC BUS Core — Unified Source of Truth
 
-**Version:** v1.4.4 **Updated:** 2026-12-27 **Status:** Stable **Authority:** `core/version.py` is the version authority. If this document, code, tests, or operator documentation disagree, stop and report the drift; do not silently choose an authority or rewrite intent. Conformance requires an owner-approved synchronized change bundle.
+**Version:** v1.4.4 **Updated:** 2026-12-28 **Status:** Stable **Authority:** `core/version.py` is the version authority. If this document, code, tests, or operator documentation disagree, stop and report the drift; do not silently choose an authority or rewrite intent. Conformance requires an owner-approved synchronized change bundle.
 
 ---
 
@@ -205,12 +205,23 @@ These follow `VERSION` and are not a second authority:
 * This helper is the single authority for unit conversion. It must use Decimal arithmetic, apply canonical multipliers, use `ROUND_HALF_UP` to the nearest base integer, and return an `int`.
 * No backend code may multiply by hardcoded 100, 1000, or 1e outside this canonical helper.
 
+### Read-Back Authority
+
+* Converting a stored base quantity to a human quantity MUST be exact: the base integer divided by the canonical multiplier, with no rounding. This covers API reads, the values screens prefill from those reads, and quantities snapshotted into records such as job-derived invoice lines. `from_base_qty` is the conversion authority.
+* Reading a quantity and saving it unchanged MUST store the same base integer.
+* Serialized quantities use plain decimal notation, never exponent form. `from_base_qty` pads to two decimal places only where that changes no value, so values that were already exact keep their format; a surface may strip trailing zeros.
+* This does not change write-side `ROUND_HALF_UP` (Normalization Authority above) or money rounding (Section 5).
+* Records saved from rounded reads before internal revision `1.4.4.65` are not corrected automatically. Assessing or repairing them needs separate owner approval.
+* **Known limit (current implementation):** some screen formatters in `inventory.js`, `manufacturing.js` and `finance.js` still shorten a displayed quantity (generally to three decimals). They are display only and MUST NOT feed a write. `lib/item-display.js` reads an on-hand value as a floating-point number for the Inventory and Manufacturing tables, so a very small quantity shows in exponent form (for example `1e-9`) and a very long one loses digits there. The recipe editor in `recipes.js` converts `mc` items to `ea` exactly, on the digits.
+
 ### UI Drift Prevention
 
 * The UI MUST NOT contain hardcoded unit multipliers.
 * The UI MUST NOT store base unit integers client-side.
 * All multipliers live exclusively in backend conversion logic.
 * UI action flows (inventory stock-out, refund, purchase, manufacturing) MUST NOT guess or default missing UoM values to `ea`; missing UoM fails closed (`UoM missing; cannot proceed.`), and purchase `unit_cost_cents` is included only when finite.
+* The invoice line editor MUST offer every metric unit named by the shared list in `core/ui/js/lib/units.js`, plus the invoice-only `hr`, `day` and `lb`, so that editing a job-derived line keeps its unit. Rejected invoice and invoice-line saves MUST unwrap normalized API error envelopes (`detail.message`) into actionable feedback and fall back safely on unexpected failures while keeping form inputs intact.
+* **Known limit (current implementation):** the job API also accepts `mc` for counted quantities, which the shared list does not name. An invoice line in `mc`, or in any other unit outside the editor's list, opens with no unit: with a quantity, it cannot be saved until a unit is chosen; without one, saving it clears the unit. The invoice line API requires a unit with a quantity but does not check the unit's spelling.
 
 ---
 
@@ -301,6 +312,9 @@ These follow `VERSION` and are not a second authority:
 ### Definitions
 
 * **Recipes:** Definitions for production (Canonical term: "Recipes," not "Blueprints").
+* **Recipe editor (`core/ui/js/cards/recipes.js`):** A saved recipe, whether opened from the list or by `#/recipes/{id}`, MUST be loaded from `GET /app/recipes/{rid}` before the editor shows it. No saveable form exists while that load is pending or after it fails, and a late response MUST NOT replace what the user has since selected. An untouched name or note is not rewritten on save. An emptied note is sent as `""`, which clears it. Archived items that the recipe already uses are shown and are not offered elsewhere. Rejected saves MUST unwrap normalized API error envelopes (`detail.message`) into actionable feedback and fall back safely on unexpected failures while keeping form inputs intact.
+* **Recipe updates:** `PUT /app/recipes/{rid}` keeps the stored value of every omitted or `null` field. `items` omitted or `null` leaves the components untouched, `[]` removes them all and a list replaces them. `uom` without `quantity_decimal` is refused, and a supplied output quantity MUST convert to more than zero base units. A refused request MUST change nothing.
+* **Known limit (current implementation):** changing `output_item_id` to an item of another dimension without `quantity_decimal` keeps the stored base number, which then means a different amount.
 
 ### Shortage Contract (Deterministic)
 
@@ -368,7 +382,7 @@ These follow `VERSION` and are not a second authority:
 * **Consent, destination & transport identity:** Product delivery targets immutable `https://lighthouse.buscore.ca/telemetry/v1/events` with `User-Agent: BUS-Core/<VERSION>` (transport product/version identity only—not authentication, a user identifier, or payload tracking) and requires both `telemetry.enabled` and `telemetry.disclosure_acknowledged`. `BUS_DEV=1`, release channel, a custom update-manifest URL, and the public-site `dev_mode` cookie do not suppress or reroute the native client.
 * **Local queue, acknowledgement & retry:** `%LOCALAPPDATA%\BUSCore\state\telemetry_state.json`, `telemetry_queue.json` (100-event local queue), and `telemetry_dead_letter.json` (bounded to newest 100 records) are the local delivery authorities; state counters are cumulative and records have no time-based expiry. Completing an event or milestone requires HTTP 2xx plus its exact event ID in `acknowledged_event_ids`. Delivery makes at most three trigger-driven attempts: a worker processes currently eligible events without scheduling itself to wake for future eligibility (requiring a later emit, startup, or explicit internal flush), and shutdown does not flush or join the daemon worker. Disabling telemetry blocks new emits/new flush starts and retains state counters/milestones while attempting best-effort replacement of queue and dead-letter contents with empty arrays; it does not cancel a sender request already in flight.
 * **Status route & diagnostic access:** `GET /app/telemetry/status` requires the mode-appropriate session and `settings.read`; it exposes local pending, acknowledged, rejected, dead-letter, last-success, status, and error-category diagnostics without flushing or contacting Lighthouse (request-logged; claimed auth may touch `last_seen_at`, and counts are local evidence rather than a live receiver probe). `OPERATIONS.md` is the required access, side-effect, delivery-proof, `ACCESS_BLOCKED`, and morning-alert runbook: repository reads are the zero-mutation default, direct AppData reads require local-state scope, and starting Core, `GET /app/update/check`, preference writes, internal flushes, and update staging MUST NOT be used as passive probes.
-* **Disclosure and status:** The first-run prompt is available to authorized operators. Failed saves must be visible and retryable. Home and `/transparency.report` still hardcode telemetry off and are not status authorities. `/health` proves only process reachability and public version.
+* **Disclosure and status:** The first-run prompt is available to authorized operators. Failed saves must be visible and retryable. Home (header and System Trust panel) and `/transparency.report` MUST report the sender's own effective state, `telemetry_status().enabled`: **On** when consent permits sending (`enabled` and `disclosure_acknowledged`), **Off** otherwise, including an unacknowledged preference, and **Unavailable** when the state cannot be read (including `status_unavailable`) or, on Home, the request fails or the user lacks `settings.read`. The report values are `on`, `off` and `unavailable`, and the report route keeps its own `settings.read` gate. Presentation is neutral. On means consent permits sending, not that anything was delivered; delivery evidence follows `OPERATIONS.md`. Reading either surface MUST NOT change consent, queue or delivery state. `/health` proves only process reachability and public version. **Current exception:** a `config.json` that cannot be read or is not valid JSON is loaded as defaults, so both surfaces show **Off** (consent is not in effect, so nothing is sent) rather than Unavailable. Unavailable covers a stored telemetry value that can be read but is invalid. Changing this means changing the config reader and needs owner approval.
 
 ### Instrumentation & Exception Policies
 

@@ -1,19 +1,36 @@
 // Copyright (C) 2025-2026 True Good Craft
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { apiDelete, apiGet, apiPatch, apiPost, ensureToken } from '../api.js';
+import { unitOptionsList } from '../lib/units.js';
 
 const INVOICE_STATUSES = ['draft', 'issued', 'paid', 'void'];
 const LINE_TYPES = ['product', 'service', 'fee', 'note'];
-const UOM_OPTIONS = ['ea', 'hr', 'day', 'kg', 'g', 'lb', 'm', 'cm', 'mm', 'm2', 'cm2', 'l', 'ml'];
+// Measured units come from the shared metric list; hr, day and lb are offered on invoices only.
+const METRIC_UNITS = Object.fromEntries(unitOptionsList().map(({ dim, units }) => [dim, units]));
+const UOM_OPTIONS = [
+  'ea', 'hr', 'day',
+  ...METRIC_UNITS.weight, 'lb',
+  ...METRIC_UNITS.length, ...METRIC_UNITS.area, ...METRIC_UNITS.volume,
+];
 const INVOICE_ERROR_MESSAGES = {
   invoice_contact_required: 'Choose a contact before saving the invoice.',
+  invoice_contact_not_found: 'Selected contact could not be found.',
+  invoice_job_not_found: 'Selected job could not be found.',
+  invoice_job_active_exists: 'Job already has an active invoice.',
+  invoice_not_found: 'Invoice could not be found.',
+  invoice_line_not_found: 'Invoice line could not be found.',
+  invoice_item_not_found: 'Linked item could not be found.',
+  invoice_job_line_not_found: 'Linked job line could not be found.',
   invoice_issue_requires_line: 'Add at least one line before issuing the invoice.',
+  invoice_issue_forbidden_after_paid: 'Paid invoices cannot be re-issued.',
+  invoice_issue_forbidden_after_void: 'Void invoices cannot be issued.',
   invoice_payment_requires_issue: 'Issue the invoice before marking it paid.',
   invoice_void_cannot_be_paid: 'Void invoices cannot be marked paid.',
   invoice_paid_cannot_be_void: 'Paid invoices cannot be voided.',
   invoice_edit_forbidden_after_paid: 'Paid invoices are read-only financially.',
   invoice_edit_forbidden_after_void: 'Void invoices are read-only financially.',
   invoice_edit_forbidden_after_issue: 'Issued invoices are read-only until paid or voided.',
+  description_required: 'Description is required.',
   quantity_decimal_required: 'Enter a quantity or leave it blank.',
   quantity_decimal_invalid: 'Enter a valid quantity.',
   uom_required: 'Choose a unit when quantity is set.',
@@ -21,6 +38,8 @@ const INVOICE_ERROR_MESSAGES = {
   unit_price_cents_invalid: 'Enter a valid non-negative unit price.',
   invalid_invoice_line_type: 'Choose a valid invoice line type.',
   tax_rate_percent_invalid: 'Enter a valid tax percent.',
+  tax_rate_basis_points_invalid: 'Enter a valid tax percent.',
+  name_required: 'Contact name is required.',
 };
 
 let state = newState();
@@ -62,16 +81,33 @@ function el(tag, attrs = {}, children = []) {
 
 function safeError(error, fallback = 'Request failed.') {
   const detail = error?.payload?.detail ?? error?.data?.detail ?? error?.detail;
-  const code = detail?.error || error?.payload?.error || error?.data?.error || error?.error;
-  if (error?.status === 401) return 'Sign in again to view invoices.';
+  const rawCode = (detail && typeof detail === 'object' ? detail.error : null)
+    || error?.payload?.error
+    || error?.data?.error
+    || error?.error;
+  const code = typeof rawCode === 'string' ? rawCode.trim() : '';
+  const detailMessage = typeof detail === 'string'
+    ? detail.trim()
+    : (detail && typeof detail === 'object' && typeof detail.message === 'string' ? detail.message.trim() : '');
+
+  if (error?.status === 401 || code === 'auth_required' || code === 'login_required' || code === 'unauthorized') {
+    return 'Sign in again to view invoices.';
+  }
   if (error?.status === 403) {
     if (code === 'writes_disabled') return 'Writes are disabled. Turn writes back on to save invoice changes.';
     return 'Your account does not have permission for that invoice action.';
   }
-  if (typeof detail === 'string') return INVOICE_ERROR_MESSAGES[detail] || detail.replaceAll('_', ' ');
-  if (typeof code === 'string') return INVOICE_ERROR_MESSAGES[code] || code.replaceAll('_', ' ');
-  if (typeof error?.message === 'string' && error.message && !error.message.includes('[object Object]')) {
-    return error.message;
+  if (error?.status >= 500 || code === 'internal_error') {
+    return fallback;
+  }
+  if (detailMessage && INVOICE_ERROR_MESSAGES[detailMessage]) {
+    return INVOICE_ERROR_MESSAGES[detailMessage];
+  }
+  if (code && code !== 'bad_request' && INVOICE_ERROR_MESSAGES[code]) {
+    return INVOICE_ERROR_MESSAGES[code];
+  }
+  if (code === 'validation_error' || Array.isArray(detail)) {
+    return 'Check the entered values and try again.';
   }
   return fallback;
 }
@@ -675,7 +711,7 @@ function renderLineForm(invoice) {
     name: 'quantity_decimal',
     type: 'number',
     min: '0',
-    step: '0.001',
+    step: 'any',
     value: editing?.quantity_decimal || '',
     placeholder: 'Optional quantity',
   });

@@ -175,6 +175,19 @@ class CoreAlpha:
         return decrypt(dek_id, chunks)
 
     # ---- transparency ----
+    @staticmethod
+    def _telemetry_consent_label() -> str:
+        """Report effective consent (not delivery): on, off or unavailable."""
+        try:
+            from core.telemetry import telemetry_status
+
+            status = telemetry_status()
+            if status.get("last_error_category") == "status_unavailable":
+                return "unavailable"
+            return "on" if status["enabled"] else "off"
+        except Exception:
+            return "unavailable"
+
     def transparency_report(self) -> Dict[str, Any]:
         enabled = [p.id for p in self._plugins if p.configured]
         caps = [
@@ -189,7 +202,7 @@ class CoreAlpha:
         return {
             "version": VERSION,
             "policy_mode": self.policy.mode,
-            "telemetry": "off",
+            "telemetry": self._telemetry_consent_label(),
             "enabled_plugins": enabled,
             "capability_summary": caps,
             "journal_path": str(self.journal.journal_path),

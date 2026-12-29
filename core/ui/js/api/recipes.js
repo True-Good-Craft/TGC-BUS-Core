@@ -14,7 +14,7 @@ export const RecipesAPI = {
     return apiPost('/app/recipes', payload);
   },
   async update(id, payload) {
-    // Full document
+    // Partial update: omitted fields are kept; a supplied items list replaces all components.
     return apiPut(`/app/recipes/${encodeURIComponent(id)}`, payload);
   },
   async delete(id) {

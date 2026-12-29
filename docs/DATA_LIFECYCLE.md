@@ -56,6 +56,6 @@ Internal revision 1.4.4.45 removed the Google settings, sign-in and Drive listin
 - Use application settings for ordinary config and consent changes. These are mutations and must not be performed merely for diagnosis.
 - Use encrypted export/import workflows for database portability. Restore/import is a high-impact operation with maintenance, database, journal, and telemetry effects.
 - Direct deletion or rotation of AppData state is destructive maintenance and requires an exact target, backup/retention decision, and explicit owner approval.
-- `/transparency.report` summarizes policy, path and capability information (its enabled-plugin list is always empty) but currently hardcodes telemetry off. Use approved raw local state or protected `/app/telemetry/status` for telemetry delivery state.
+- `/transparency.report` summarizes policy, path and capability information (its enabled-plugin list is always empty), and whether consent permits telemetry (`on`, `off` or `unavailable`). Use approved raw local state or protected `/app/telemetry/status` for telemetry delivery state.
 
 For diagnosis, follow `OPERATIONS.md`; do not infer side effects from HTTP method names.

@@ -2,6 +2,40 @@
 
 ## [Unreleased]
 
+### Foxtrot F05 validation error feedback (1.4.4.70)
+- Recipe and invoice saves now show actionable validation messages instead of generic `bad_request` / `bad request` when the API rejects a submission in normal runtime mode.
+- Both screens now unwrap the normalized error envelope (`detail.message`) and map backend validation codes to clear guidance while keeping entered form data intact for correction, and fall back to a safe generic message on unexpected or unavailable responses.
+- Backend API validation rules, error envelopes, persistence semantics, invoice math, stored data and the schema are unchanged. Public version 1.4.4 is unchanged. Internal revision advanced from `1.4.4.69` to `1.4.4.70`.
+
+### Foxtrot F04 recipe update semantics (1.4.4.69)
+- **API compatibility change:** `PUT /app/recipes/{rid}` without `items` (or with `null`) now keeps the components. It had deleted them all, including on a rename or archive. To remove every component, send `"items": []`. A supplied list still replaces them.
+- `PUT` now refuses `uom` without `quantity_decimal` (2 kg had become 2 g) and an output of zero or less, including a tiny value such as `0.0004` ea that stores as zero. An unreadable quantity or a unit of the wrong dimension is now `400` instead of `500`. A refused request changes nothing.
+- `POST`, stored records and the schema are unchanged, and no record is repaired. Public version 1.4.4 is unchanged. Internal revision advanced from `1.4.4.68` to `1.4.4.69`.
+
+### Foxtrot F04 recipe editor data preservation (1.4.4.68)
+- Opening `#/recipes/<id>` directly now loads the full recipe. It had shown no components, so adding one and saving replaced all the stored ones.
+- Saved notes now show in the editor. Typing had replaced them unseen. You can now clear a note.
+- While a recipe is loading, or after loading fails, there is nothing to save. A late reply no longer replaces the recipe you have since opened, and a second save after "Saved" no longer sends the old values.
+- An unchanged save keeps the stored name, note and component order values. Archived items a recipe already uses are shown, and `mc` quantities display exactly.
+- The list API, stored data and the schema are unchanged. Public version 1.4.4 is unchanged. Internal revision advanced from `1.4.4.67` to `1.4.4.68`.
+
+### Foxtrot F03 invoice line units (1.4.4.67)
+- The invoice line editor now offers mg, mm2, m3, cm3 and mm3. Editing a job-derived line in one of these units had opened with no unit, and Save was refused. An unchanged save keeps the quantity, unit, price and totals.
+- A copied line that has one of these units but no quantity is no longer saved with its unit silently removed. Save is now refused until you clear the unit or enter a quantity, as it already was for units such as g and ea.
+- Invoice validation, draft-only editing, stored data and the schema are unchanged. Public version 1.4.4 is unchanged. Internal revision advanced from `1.4.4.66` to `1.4.4.67`.
+
+### Foxtrot CF-02 telemetry status reporting (1.4.4.66)
+- Home and `/transparency.report` now show the actual telemetry state instead of always saying off: On, Off or Unavailable. On means your choice permits sharing, not that anything was delivered. An unacknowledged choice shows Off. Unavailable means the state could not be read or your account may not read it. One exception: if the settings file itself cannot be read or is not valid JSON, it is loaded as defaults and shows Off.
+- The Home row is now shown neutrally for every value.
+- Consent, permissions, collection, queueing and delivery are unchanged, as is the Settings screen. Public version 1.4.4 is unchanged. Internal revision advanced from `1.4.4.65` to `1.4.4.66`.
+
+### Foxtrot CF-01 exact quantity read-back (1.4.4.65)
+- Stored quantities now read back exactly. They had been rounded to two decimals, so 0.125 kg read as 0.12, saving an unchanged recipe changed its quantities, and an invoice made from a job billed the rounded quantity (too little or too much).
+- This covers recipes, stock on hand, ledger history and job-derived invoice lines. Values that were already exact keep the same format. Returned strings can now have more than two decimals.
+- The invoice line form accepts any fractional quantity.
+- Stored base quantities, write rounding, money rounding and the schema are unchanged, with no migration. Records already saved with rounded figures are not corrected.
+- `SOT.md` §4 now states the read-back rule. Public version 1.4.4 is unchanged. Internal revision advanced from `1.4.4.64` to `1.4.4.65`.
+
 ### Echo PR 575 release test fixture (1.4.4.64)
 - The disposable repository used by the release preflight and handoff tests now supplies notice texts for code inside the Python runtime as placeholders marked synthetic, for whichever interpreter runs the tests. It had copied the Windows evidence for CPython 3.11.9, so 33 tests that need a releasable source failed on Linux, which runs 3.12.
 - New tests check that missing and mismatched inputs are still refused, and that the tracked evidence is still refused for another interpreter.
